@@ -81,8 +81,8 @@ export class DesktopToolRegistry implements ToolExecutor {
     this.registry.register(createBrowserPlugin(activeBrowser(), options.conversationId, options.supportsVision, options.execution.signal));
     this.registry.register(createAndroidPlugin(androidHost(), options.conversationId, options.supportsVision, options.execution.signal));
     if (options.executionContext?.swarm) {
-      const { taskId, phase } = options.executionContext.swarm;
-      this.registry.register(createSwarmCoordinatorPlugin(phase, getSwarmToolHandlers(taskId, options.executionContext.ownerId)));
+      const { taskId, phase, decisionMode } = options.executionContext.swarm;
+      this.registry.register(createSwarmCoordinatorPlugin(phase, decisionMode, getSwarmToolHandlers(taskId, options.executionContext.ownerId)));
     }
     if (options.supportsVision) {
       this.registry.register(createImagePlugin(options));

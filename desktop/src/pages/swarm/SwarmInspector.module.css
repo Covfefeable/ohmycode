@@ -1,0 +1,305 @@
+.drawer {
+  position: relative;
+  width: var(--browser-panel-width, 440px);
+  min-width: 340px;
+  max-width: 62vw;
+  height: 100%;
+  flex-shrink: 0;
+  display: flex;
+  flex-direction: column;
+  border-left: 1px solid var(--color-border);
+  background: var(--color-surface-1);
+  z-index: var(--z-sticky);
+}
+
+.resizeHandle {
+  position: absolute;
+  top: 0;
+  bottom: 0;
+  left: -3px;
+  width: 6px;
+  cursor: col-resize;
+  z-index: 2;
+}
+
+.resizeHandle:hover {
+  background: color-mix(in srgb, var(--color-accent) 35%, transparent);
+}
+
+.header {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-3) var(--space-4);
+}
+
+.titleWrap {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.titleWrap h3 {
+  margin: 0;
+  font-size: var(--font-title-dialog);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.statusBadge {
+  flex-shrink: 0;
+  border: 1px solid var(--color-border-muted);
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-2);
+  padding: 2px 7px;
+  font-size: var(--font-xs);
+  color: var(--color-text-muted);
+}
+
+.statusBadge.running {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+}
+
+.statusBadge.completed {
+  color: var(--color-accent);
+}
+
+.statusBadge.failed {
+  border-color: var(--color-danger-border);
+  background: var(--color-danger-surface);
+  color: var(--color-danger-text);
+}
+
+.headerActions {
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+}
+
+.tabs {
+  flex-shrink: 0;
+  display: flex;
+  align-items: center;
+  gap: var(--space-1);
+  border-bottom: 1px solid var(--color-border-subtle);
+  padding: 6px var(--space-3);
+  background: var(--color-surface-1);
+}
+
+.tabBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-muted);
+  padding: 6px 10px;
+  font-size: var(--font-control);
+  font-weight: 500;
+  cursor: pointer;
+}
+
+.tabBtn:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.tabBtn.active {
+  background: var(--color-surface-active);
+  color: var(--color-text);
+}
+
+.tabCount {
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-3);
+  padding: 1px 6px;
+  font-size: 11px;
+}
+
+.body {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-4);
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-4);
+}
+
+.promptDetails {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-xs);
+  color: var(--color-text-muted);
+}
+
+.promptDetails summary {
+  cursor: pointer;
+  font-weight: 500;
+  color: var(--color-text-soft);
+}
+
+.promptText {
+  margin-top: var(--space-2);
+  white-space: pre-wrap;
+  line-height: 1.55;
+}
+
+.errorAlert {
+  border: 1px solid var(--color-danger-border);
+  border-radius: var(--radius-md);
+  background: var(--color-danger-surface);
+  color: var(--color-danger-text);
+  padding: var(--space-2) var(--space-3);
+  font-size: var(--font-xs);
+  font-family: var(--font-family-mono);
+  overflow-wrap: anywhere;
+}
+
+.workerComposer {
+  flex-shrink: 0;
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  background: var(--color-surface-1);
+}
+
+.workerInput {
+  flex: 1;
+  min-width: 0;
+  height: var(--control-height-md);
+  border: 1px solid var(--color-border-field);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  color: var(--color-text);
+  padding: 0 var(--space-3);
+  font: inherit;
+  font-size: var(--font-sm);
+}
+
+.workerInput:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-focus);
+}
+
+/* Changes & Monaco Diff Tab */
+.changesPane {
+  flex: 1;
+  min-height: 0;
+  display: grid;
+  grid-template-rows: auto minmax(0, 1fr) auto;
+  overflow: hidden;
+}
+
+.fileList {
+  max-height: 180px;
+  overflow: auto;
+  border-bottom: 1px solid var(--color-border);
+  padding: var(--space-2) var(--space-3);
+  display: grid;
+  gap: 4px;
+}
+
+.fileRow {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border: 1px solid transparent;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-soft);
+  padding: 6px 8px;
+  font-size: var(--font-xs);
+  text-align: left;
+  cursor: pointer;
+}
+
+.fileRow:hover {
+  background: var(--color-surface-hover);
+}
+
+.fileRow.selected {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-active);
+  color: var(--color-text);
+}
+
+.filePath {
+  min-width: 0;
+  display: flex;
+  align-items: center;
+  gap: 6px;
+  font-family: var(--font-family-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.opBadge {
+  font-family: var(--font-family-mono);
+  font-weight: 600;
+  font-size: 11px;
+  padding: 1px 5px;
+  border-radius: var(--radius-data);
+}
+
+.opBadge.added {
+  color: var(--color-accent);
+  background: var(--color-accent-soft);
+}
+
+.opBadge.modified {
+  color: var(--color-warning);
+  background: color-mix(in srgb, var(--color-warning) 16%, transparent);
+}
+
+.opBadge.deleted {
+  color: var(--color-danger-text);
+  background: var(--color-danger-surface);
+}
+
+.diffContainer {
+  min-height: 0;
+  overflow: hidden;
+  display: grid;
+}
+
+.emptyHint {
+  align-self: center;
+  justify-self: center;
+  color: var(--color-text-empty);
+  font-size: var(--font-xs);
+  padding: var(--space-6);
+  text-align: center;
+}
+
+.changesFooter {
+  border-top: 1px solid var(--color-border);
+  padding: var(--space-3) var(--space-4);
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  gap: var(--space-2);
+}
+
+.browserEmbed {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  overflow: hidden;
+}

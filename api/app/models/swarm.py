@@ -4,7 +4,17 @@ import uuid
 from datetime import datetime
 from typing import TYPE_CHECKING
 
-from sqlalchemy import JSON, Boolean, DateTime, ForeignKey, Integer, String, Text, func
+from sqlalchemy import (
+    JSON,
+    Boolean,
+    DateTime,
+    ForeignKey,
+    Integer,
+    String,
+    Text,
+    UniqueConstraint,
+    func,
+)
 from sqlalchemy.orm import Mapped, mapped_column, relationship
 
 from ..extensions import db
@@ -38,6 +48,7 @@ class SwarmTask(db.Model):
     max_concurrency: Mapped[int] = mapped_column(Integer, default=4)
     plan_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     pending_questions: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
+    pending_decision: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     base_tree: Mapped[str] = mapped_column(String(64), default="")
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(500), nullable=True)
@@ -98,6 +109,9 @@ class SwarmAgent(db.Model):
 
 class SwarmEvent(db.Model):
     __tablename__ = "swarm_events"
+    __table_args__ = (
+        UniqueConstraint("task_id", "sequence", name="uq_swarm_events_task_sequence"),
+    )
 
     id: Mapped[uuid.UUID] = mapped_column(primary_key=True, default=uuid.uuid4)
     task_id: Mapped[uuid.UUID] = mapped_column(

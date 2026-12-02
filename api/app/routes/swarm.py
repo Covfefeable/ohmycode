@@ -8,6 +8,7 @@ from ..services.devices import DeviceContext
 from ..services.errors import ServiceError
 from ..services.swarm import (
     answer_questions,
+    ask_decision,
     ask_questions,
     complete_task,
     confirm_plan,
@@ -17,6 +18,7 @@ from ..services.swarm import (
     get_task,
     list_tasks,
     propose_plan,
+    resolve_decision,
     serialize_agent,
     serialize_task,
     spawn_agent,
@@ -98,6 +100,22 @@ def handle_propose_plan(task_id: str):
 def handle_confirm_plan(task_id: str):
     payload = request.get_json(silent=True) or {}
     task = confirm_plan(_uid(), _uuid(task_id), str(payload.get("baseTree") or ""))
+    return jsonify(serialize_task(task))
+
+
+@swarm_bp.post("/tasks/<task_id>/decision")
+@jwt_required()
+def handle_ask_decision(task_id: str):
+    payload = request.get_json(silent=True) or {}
+    task = ask_decision(_uid(), _uuid(task_id), payload.get("decision") or {})
+    return jsonify(serialize_task(task))
+
+
+@swarm_bp.post("/tasks/<task_id>/decision/resolve")
+@jwt_required()
+def handle_resolve_decision(task_id: str):
+    payload = request.get_json(silent=True) or {}
+    task = resolve_decision(_uid(), _uuid(task_id), payload.get("resolution") or {})
     return jsonify(serialize_task(task))
 
 

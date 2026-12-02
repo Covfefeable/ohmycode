@@ -1,0 +1,36 @@
+.thread {
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+  width: 100%;
+}
+
+.user {
+  align-self: flex-end;
+  max-width: 82%;
+}
+
+.userBubble {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  color: var(--color-text);
+  padding: var(--space-3) var(--space-4);
+  font-size: var(--font-chat);
+  line-height: var(--line-height-chat);
+  overflow-wrap: anywhere;
+}
+
+.assistant {
+  width: 100%;
+  display: grid;
+  gap: var(--space-2);
+}
+
+.response {
+  min-width: 0;
+  color: var(--color-text-soft);
+  font-size: var(--font-chat);
+  line-height: var(--line-height-chat);
+  overflow-wrap: anywhere;
+}

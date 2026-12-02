@@ -7,6 +7,8 @@ from ...models import Conversation, Project, SwarmAgent, SwarmEvent, SwarmTask
 from ..devices import DeviceContext
 from ..errors import ServiceError
 
+TERMINAL_AGENT_STATES = {"completed", "failed", "cancelled"}
+
 
 def _workspace_name(path_str: str) -> str:
     cleaned = path_str.rstrip("/\\")
@@ -38,10 +40,11 @@ def _get_or_create_project(user_id: UUID, workspace_path: str, device: DeviceCon
     return project
 
 
-def _owned_task(user_id: UUID, task_id: UUID) -> SwarmTask:
-    task = db.session.scalar(
-        db.select(SwarmTask).where(SwarmTask.id == task_id, SwarmTask.user_id == user_id)
-    )
+def _owned_task(user_id: UUID, task_id: UUID, *, lock: bool = False) -> SwarmTask:
+    stmt = db.select(SwarmTask).where(SwarmTask.id == task_id, SwarmTask.user_id == user_id)
+    if lock:
+        stmt = stmt.with_for_update()
+    task = db.session.scalar(stmt)
     if not task:
         raise ServiceError("not_found", 404)
     return task
@@ -138,20 +141,23 @@ def create_task(user_id: UUID, payload: dict, device: DeviceContext) -> SwarmTas
     db.session.add(coordinator)
     db.session.flush()
     _append_event(
-        task, "task.created", {"goal": goal, "decisionMode": decision_mode}, coordinator.id
+        task,
+        "task.created",
+        {"goal": goal, "decisionMode": decision_mode},
+        coordinator.id,
     )
     db.session.commit()
     return task
 
 
 def delete_task(user_id: UUID, task_id: UUID) -> None:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     db.session.delete(task)
     db.session.commit()
 
 
 def ask_questions(user_id: UUID, task_id: UUID, questions: list[dict]) -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     task.pending_questions = questions
     task.status = "clarifying"
     _append_event(task, "clarification.asked", {"questions": questions})
@@ -160,7 +166,7 @@ def ask_questions(user_id: UUID, task_id: UUID, questions: list[dict]) -> SwarmT
 
 
 def answer_questions(user_id: UUID, task_id: UUID, answers: dict) -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     task.pending_questions = None
     _append_event(task, "clarification.answered", {"answers": answers})
     db.session.commit()
@@ -168,7 +174,7 @@ def answer_questions(user_id: UUID, task_id: UUID, answers: dict) -> SwarmTask:
 
 
 def propose_plan(user_id: UUID, task_id: UUID, plan: dict) -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     task.plan_json = plan
     task.pending_questions = None
     task.status = "ready_to_run"
@@ -178,7 +184,7 @@ def propose_plan(user_id: UUID, task_id: UUID, plan: dict) -> SwarmTask:
 
 
 def confirm_plan(user_id: UUID, task_id: UUID, base_tree: str = "") -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     if task.status not in {"ready_to_run", "clarifying"}:
         raise ServiceError("invalid_task_state", 409)
     task.status = "running"
@@ -189,8 +195,27 @@ def confirm_plan(user_id: UUID, task_id: UUID, base_tree: str = "") -> SwarmTask
     return task
 
 
+def ask_decision(user_id: UUID, task_id: UUID, decision: dict) -> SwarmTask:
+    task = _owned_task(user_id, task_id, lock=True)
+    task.pending_decision = decision
+    task.status = "waiting_user"
+    _append_event(task, "decision.asked", {"decision": decision})
+    db.session.commit()
+    return task
+
+
+def resolve_decision(user_id: UUID, task_id: UUID, resolution: dict) -> SwarmTask:
+    task = _owned_task(user_id, task_id, lock=True)
+    task.pending_decision = None
+    if task.status == "waiting_user":
+        task.status = "running"
+    _append_event(task, "decision.resolved", {"resolution": resolution})
+    db.session.commit()
+    return task
+
+
 def spawn_agent(user_id: UUID, task_id: UUID, payload: dict) -> SwarmAgent:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     role = str(payload.get("role") or "").strip()
     prompt = str(payload.get("prompt") or "").strip()
     if not role or not prompt:
@@ -201,7 +226,9 @@ def spawn_agent(user_id: UUID, task_id: UUID, payload: dict) -> SwarmAgent:
     model_id = UUID(str(model_id_raw)) if model_id_raw else task.coordinator_model_id
 
     conversation = Conversation(
-        project_id=task.project_id, title=f"[Swarm:{role}] {task.title}", kind="swarm"
+        project_id=task.project_id,
+        title=f"[Swarm:{role}] {task.title}",
+        kind="swarm",
     )
     db.session.add(conversation)
     db.session.flush()
@@ -237,6 +264,16 @@ def spawn_agent(user_id: UUID, task_id: UUID, payload: dict) -> SwarmAgent:
 
 def update_agent(user_id: UUID, agent_id: UUID, payload: dict) -> SwarmAgent:
     agent = _owned_agent(user_id, agent_id)
+    task = _owned_task(user_id, agent.task_id, lock=True)
+    next_status = payload.get("status")
+    if (
+        not agent.is_coordinator
+        and agent.status in TERMINAL_AGENT_STATES
+        and next_status is not None
+        and next_status != agent.status
+    ):
+        raise ServiceError("agent_terminal_state", 409)
+
     for field, key in [
         ("status", "status"),
         ("sandbox_path", "sandboxPath"),
@@ -248,13 +285,16 @@ def update_agent(user_id: UUID, agent_id: UUID, payload: dict) -> SwarmAgent:
         ("error_code", "errorCode"),
     ]:
         if key in payload:
+            if key == "errorCode" and not agent.is_coordinator and agent.status == "completed":
+                continue
             setattr(agent, field, payload[key])
-    if payload.get("status") in {"completed", "failed", "cancelled"} and not agent.completed_at:
+    if agent.status in TERMINAL_AGENT_STATES and not agent.completed_at:
         agent.completed_at = datetime.now(UTC)
     _append_event(
-        agent.task,
+        task,
         "agent.updated",
         {
+            "role": agent.role,
             "status": agent.status,
             "merged": agent.merged,
             "changedCount": len(agent.changed_files or []),
@@ -266,20 +306,27 @@ def update_agent(user_id: UUID, agent_id: UUID, payload: dict) -> SwarmAgent:
 
 
 def complete_task(user_id: UUID, task_id: UUID, summary: str) -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     task.status = "completed"
     task.summary = summary
+    task.pending_decision = None
+    now = datetime.now(UTC)
+    for agent in task.agents:
+        if agent.is_coordinator:
+            agent.status = "completed"
+            agent.completed_at = now
     _append_event(task, "task.completed", {"summary": summary})
     db.session.commit()
     return task
 
 
 def stop_task(user_id: UUID, task_id: UUID) -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     task.status = "cancelled"
+    task.pending_decision = None
     now = datetime.now(UTC)
     for agent in task.agents:
-        if agent.status in {"running", "waiting"}:
+        if agent.status in {"idle", "running", "waiting"}:
             agent.status = "cancelled"
             agent.completed_at = now
     _append_event(task, "task.cancelled", {})
@@ -288,7 +335,7 @@ def stop_task(user_id: UUID, task_id: UUID) -> SwarmTask:
 
 
 def fail_task(user_id: UUID, task_id: UUID, error_code: str) -> SwarmTask:
-    task = _owned_task(user_id, task_id)
+    task = _owned_task(user_id, task_id, lock=True)
     task.status = "failed"
     task.error_code = error_code[:500]
     _append_event(task, "task.failed", {"errorCode": task.error_code})

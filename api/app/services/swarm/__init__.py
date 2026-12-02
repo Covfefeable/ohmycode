@@ -1,6 +1,7 @@
 from .serializers import serialize_agent, serialize_event, serialize_task
 from .service import (
     answer_questions,
+    ask_decision,
     ask_questions,
     complete_task,
     confirm_plan,
@@ -10,6 +11,7 @@ from .service import (
     get_task,
     list_tasks,
     propose_plan,
+    resolve_decision,
     spawn_agent,
     stop_task,
     update_agent,
@@ -17,6 +19,7 @@ from .service import (
 
 __all__ = [
     "answer_questions",
+    "ask_decision",
     "ask_questions",
     "complete_task",
     "confirm_plan",
@@ -26,6 +29,7 @@ __all__ = [
     "get_task",
     "list_tasks",
     "propose_plan",
+    "resolve_decision",
     "serialize_agent",
     "serialize_event",
     "serialize_task",

@@ -53,6 +53,7 @@ def serialize_task(task: SwarmTask, include_events: bool = True) -> dict:
         "maxConcurrency": task.max_concurrency,
         "plan": task.plan_json,
         "pendingQuestions": task.pending_questions,
+        "pendingDecision": task.pending_decision,
         "baseTree": task.base_tree,
         "summary": task.summary,
         "errorCode": task.error_code,

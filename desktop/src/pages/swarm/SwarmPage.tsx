@@ -1,171 +1,250 @@
 import { useEffect, useState } from "react";
-import { Plus, RotateCcw, Square, Trash2 } from "lucide-react";
+import { Plus, Search, Trash2, X } from "lucide-react";
+import { useTranslation } from "react-i18next";
+import { useFeedback } from "../../features/feedback";
 import { AppShell } from "../../shared/layout/app-shell";
-import { NavigationRail } from "../../widgets/navigation-rail";
-import { Button } from "../../shared/ui/button";
+import { ConfirmDialog } from "../../shared/ui/confirm-dialog";
 import { IconButton } from "../../shared/ui/icon-button";
-import { SwarmCanvas, type SwarmCanvasAgent } from "./SwarmCanvas";
-import { SwarmWizard, type SwarmCapabilityOption, type SwarmWizardStep } from "./SwarmWizard";
+import { NavigationRail } from "../../widgets/navigation-rail";
+import { SwarmCanvas, type AgentTelemetryState, type EdgePulseState } from "./SwarmCanvas";
+import { SwarmIntakeView } from "./SwarmIntakeView";
 import styles from "./SwarmPage.module.css";
 
 type SwarmTask = Awaited<ReturnType<typeof window.ohmycode.swarm.get>>;
 
 export function SwarmPage() {
+  const { t } = useTranslation();
+  const { toast } = useFeedback();
   const [tasks, setTasks] = useState<SwarmTask[]>([]);
-  const [selectedId, setSelectedId] = useState<string | null>(null);
+  const [selectedId, setSelectedId] = useState<string | null>(() => sessionStorage.getItem("ohmycode.activeSwarmTaskId"));
   const [activeTask, setActiveTask] = useState<SwarmTask | null>(null);
   const [workspacePath, setWorkspacePath] = useState("");
-  const [models, setModels] = useState<SwarmCapabilityOption[]>([]);
-  const [skills, setSkills] = useState<SwarmCapabilityOption[]>([]);
-  const [mcps, setMcps] = useState<SwarmCapabilityOption[]>([]);
-  const [activeTools, setActiveTools] = useState<Record<string, string>>({});
+  const [searchQuery, setSearchQuery] = useState("");
+  const [models, setModels] = useState<ModelConfiguration[]>([]);
+  const [skills, setSkills] = useState<{ id: string; name: string }[]>([]);
+  const [mcps, setMcps] = useState<{ id: string; name: string }[]>([]);
+  const [telemetryMap, setTelemetryMap] = useState<Record<string, AgentTelemetryState>>({});
+  const [pulses, setPulses] = useState<Record<string, EdgePulseState>>({});
+  const [pendingDelete, setPendingDelete] = useState<SwarmTask | null>(null);
 
   useEffect(() => {
     void window.ohmycode.swarm.list().then(setTasks);
-    void window.ohmycode.settings.listModels().then((list) => setModels(list.map((m) => ({ id: m.id, name: m.name }))));
-    void window.ohmycode.capabilities.listSkills().then((list) => setSkills(list.map((s) => ({ id: s.id, name: s.name }))));
-    void window.ohmycode.capabilities.listMcp().then((list) => setMcps(list.map((m) => ({ id: m.id, name: m.name }))));
+    void window.ohmycode.settings.listModels().then(setModels);
+    void window.ohmycode.capabilities.listSkills().then((list) =>
+      setSkills(list.filter((s) => s.enabled).map((s) => ({ id: s.id, name: s.name }))),
+    );
+    void window.ohmycode.capabilities.listMcp().then((list) =>
+      setMcps(list.filter((m) => m.enabled).map((m) => ({ id: m.id, name: m.name }))),
+    );
   }, []);
 
   useEffect(() => {
     if (!selectedId) return;
-    void window.ohmycode.swarm.get(selectedId).then(setActiveTask);
+    let cancelled = false;
+    void window.ohmycode.swarm.get(selectedId)
+      .then((loaded) => { if (!cancelled) setActiveTask(loaded); })
+      .catch(() => {
+        if (!cancelled) {
+          sessionStorage.removeItem("ohmycode.activeSwarmTaskId");
+          setSelectedId(null);
+          setActiveTask(null);
+        }
+      });
     void window.ohmycode.swarm.subscribe(selectedId);
-    return window.ohmycode.swarm.onEvent((event) => {
+    const off = window.ohmycode.swarm.onEvent((event) => {
       if (event.type === "task.updated" && event.task.id === selectedId) {
         setActiveTask(event.task);
-        setTasks((prev) => prev.map((t) => (t.id === event.task.id ? event.task : t)));
+        setTasks((prev) => prev.map((item) => (item.id === event.task.id ? event.task : item)));
       } else if (event.type === "agent.updated" && event.agent.taskId === selectedId) {
         setActiveTask((prev) => {
           if (!prev) return prev;
           const exists = prev.agents.some((a) => a.id === event.agent.id);
-          const agents = exists ? prev.agents.map((a) => (a.id === event.agent.id ? event.agent : a)) : [...prev.agents, event.agent];
+          const agents = exists
+            ? prev.agents.map((a) => (a.id === event.agent.id ? event.agent : a))
+            : [...prev.agents, event.agent];
           return { ...prev, agents };
         });
-      } else if (event.type === "agent.activity" && event.taskId === selectedId && event.tool) {
-        setActiveTools((prev) => ({ ...prev, [event.agentId]: event.tool! }));
+      } else if (event.type === "agent.telemetry" && event.taskId === selectedId) {
+        setTelemetryMap((prev) => ({ ...prev, [event.agentId]: event.telemetry }));
+      } else if (event.type === "edge.pulse" && event.taskId === selectedId) {
+        const [parentId, childId] = event.direction === "dispatch"
+          ? [event.fromAgentId, event.toAgentId]
+          : [event.toAgentId, event.fromAgentId];
+        setPulses((prev) => ({
+          ...prev,
+          [`${parentId}:${childId}`]: { ...event, at: Date.now() },
+        }));
       }
     });
+    return () => {
+      cancelled = true;
+      off();
+    };
   }, [selectedId]);
 
-  const wizardStep: SwarmWizardStep = !activeTask
-    ? "configure"
-    : activeTask.status === "ready_to_run"
-      ? "confirm"
-      : "clarify";
+  const selectTask = (id: string | null) => {
+    if (id) sessionStorage.setItem("ohmycode.activeSwarmTaskId", id);
+    else sessionStorage.removeItem("ohmycode.activeSwarmTaskId");
+    setSelectedId(id);
+    if (!id) setActiveTask(null);
+  };
 
-  const showCanvas = activeTask && !["clarifying", "ready_to_run"].includes(activeTask.status);
+  const filteredTasks = searchQuery.trim()
+    ? tasks.filter((item) => item.title.toLowerCase().includes(searchQuery.trim().toLowerCase()))
+    : tasks;
 
-  const canvasAgents: SwarmCanvasAgent[] = (activeTask?.agents ?? []).map((agent) => ({
-    ...agent,
-    activeTool: activeTools[agent.id],
-  }));
+  const showCanvas = Boolean(activeTask && !["clarifying", "ready_to_run"].includes(activeTask.status));
 
   const sidebar = (
-    <div className={styles.sidebar}>
-      <Button variant="primary" onClick={() => { setSelectedId(null); setActiveTask(null); }}>
-        <Plus size={14} />
-        新建协作
-      </Button>
-      <div className={styles.taskList}>
-        {tasks.map((task) => (
-          <div
-            key={task.id}
-            role="button"
-            tabIndex={0}
-            className={`${styles.taskItem} ${selectedId === task.id ? styles.active : ""}`}
-            onClick={() => setSelectedId(task.id)}
-            onKeyDown={(e) => { if (e.key === "Enter") setSelectedId(task.id); }}
-          >
-            <span className={styles.taskTitle}>{task.title}</span>
-            <IconButton
-              size="compact"
-              aria-label="Delete"
-              onClick={(e) => {
-                e.stopPropagation();
-                void window.ohmycode.swarm.delete(task.id).then(() => {
-                  setTasks((prev) => prev.filter((t) => t.id !== task.id));
-                  if (selectedId === task.id) setSelectedId(null);
-                });
-              }}
-            >
-              <Trash2 size={13} />
+    <aside className={styles.sidebar}>
+      <div className={styles.stickyTop}>
+        <h2>{t("swarm.title")}</h2>
+        <button type="button" className={styles.createBtn} onClick={() => selectTask(null)}>
+          <Plus />
+          <span>{t("swarm.newCollaboration")}</span>
+        </button>
+        <div className={styles.searchBox}>
+          <Search />
+          <input
+            value={searchQuery}
+            onChange={(e) => setSearchQuery(e.target.value)}
+            placeholder={t("swarm.searchPlaceholder")}
+          />
+          {searchQuery && (
+            <IconButton size="compact" aria-label={t("common.close")} onClick={() => setSearchQuery("")}>
+              <X size={12} />
             </IconButton>
-          </div>
-        ))}
+          )}
+        </div>
       </div>
-    </div>
+
+      {filteredTasks.length === 0 ? (
+        <p className={styles.emptyTasks}>{t("swarm.emptyTasks")}</p>
+      ) : (
+        <div className={styles.taskList}>
+          {filteredTasks.map((item) => {
+            const folder = item.workspacePath.split(/[\\/]/).filter(Boolean).at(-1) ?? item.workspacePath;
+            return (
+              <div key={item.id} className={`${styles.taskRow} ${selectedId === item.id ? styles.active : ""}`}>
+                <button type="button" className={styles.taskSelect} onClick={() => selectTask(item.id)}>
+                  <span className={`${styles.dot} ${styles[item.status] ?? ""}`} />
+                  <span className={styles.taskCopy}>
+                    <span className={styles.taskTitle}>{item.title}</span>
+                    <span className={styles.taskMeta}>{folder} · {t(`swarm.status_${item.status}`)}</span>
+                  </span>
+                </button>
+                <span className={styles.deleteBtn}>
+                  <IconButton
+                    size="compact"
+                    tone="danger"
+                    aria-label={t("swarm.deleteTitle")}
+                    onClick={() => setPendingDelete(item)}
+                  >
+                    <Trash2 size={13} />
+                  </IconButton>
+                </span>
+              </div>
+            );
+          })}
+        </div>
+      )}
+    </aside>
   );
 
   return (
     <AppShell navigation={<NavigationRail />} sidebar={sidebar}>
-      <div className={styles.page}>
-        <header className={styles.header}>
-          <div>
-            <h1>{activeTask ? activeTask.title : "Multi-Agent 协作"}</h1>
-            {activeTask && <p className={styles.headerMeta}>{activeTask.workspacePath} · {activeTask.status}</p>}
-          </div>
-          {showCanvas && activeTask && (
-            <div className={styles.headerActions}>
-              {activeTask.status === "running" && (
-                <Button variant="secondary" onClick={() => void window.ohmycode.swarm.stop(activeTask.id)}>
-                  <Square size={13} />
-                  停止
-                </Button>
-              )}
-              {activeTask.baseTree && (
-                <Button variant="secondary" onClick={() => void window.ohmycode.swarm.rollback(activeTask.id)}>
-                  <RotateCcw size={13} />
-                  回滚工作区
-                </Button>
-              )}
-            </div>
-          )}
-        </header>
+      <main className={styles.main}>
+        {showCanvas && activeTask ? (
+          <SwarmCanvas
+            task={activeTask}
+            telemetryMap={telemetryMap}
+            pulses={pulses}
+            onStopTask={async () => {
+              const updated = await window.ohmycode.swarm.stop(activeTask.id);
+              setActiveTask(updated);
+            }}
+            onRollbackTask={async () => {
+              await window.ohmycode.swarm.rollback(activeTask.id);
+              toast({ type: "success", message: t("swarm.rollbackSuccess") });
+            }}
+            onMergeAgent={async (agentId) => {
+              const res = await window.ohmycode.swarm.merge(activeTask.id, agentId);
+              if (res.merged) {
+                toast({ type: "success", message: t("swarm.mergeSuccess") });
+              } else {
+                toast({ type: "error", message: t("swarm.mergeConflict", { files: (res.conflicts ?? []).join(", ") }) });
+              }
+            }}
+            onSteerCoordinator={async (msg) => {
+              await window.ohmycode.swarm.steer(activeTask.id, msg);
+            }}
+            onSendWorkerMessage={async (agentId, msg) => {
+              await window.ohmycode.swarm.sendWorkerMessage(activeTask.id, agentId, msg);
+            }}
+            onStopAgent={async (agentId) => {
+              await window.ohmycode.swarm.stopAgent(activeTask.id, agentId);
+            }}
+            onResolveDecision={async (resolution) => {
+              const updated = await window.ohmycode.swarm.resolveDecision(activeTask.id, resolution);
+              setActiveTask(updated);
+            }}
+          />
+        ) : (
+          <SwarmIntakeView
+            task={activeTask}
+            workspacePath={activeTask?.workspacePath ?? workspacePath}
+            models={models}
+            skills={skills}
+            mcps={mcps}
+            onSelectWorkspace={async () => {
+              const dir = await window.ohmycode.swarm.selectWorkspace();
+              if (dir) setWorkspacePath(dir);
+              return dir;
+            }}
+            onCreateTask={async (input) => {
+              const created = await window.ohmycode.swarm.create(input);
+              setTasks((prev) => [created, ...prev]);
+              selectTask(created.id);
+              setActiveTask(created);
+            }}
+            onAnswerQuestions={async (answers) => {
+              if (!activeTask) return;
+              const updated = await window.ohmycode.swarm.answer(activeTask.id, answers);
+              setActiveTask(updated);
+            }}
+            onSteerCoordinator={async (msg) => {
+              if (!activeTask) return;
+              await window.ohmycode.swarm.steer(activeTask.id, msg);
+            }}
+            onConfirmPlan={async () => {
+              if (!activeTask) return;
+              const updated = await window.ohmycode.swarm.confirm(activeTask.id);
+              setActiveTask(updated);
+            }}
+            onStopTask={async () => {
+              if (!activeTask) return;
+              const updated = await window.ohmycode.swarm.stop(activeTask.id);
+              setActiveTask(updated);
+            }}
+          />
+        )}
+      </main>
 
-        <div className={styles.content}>
-          {showCanvas ? (
-            <SwarmCanvas
-              agents={canvasAgents}
-              onMergeAgent={(agentId) => {
-                if (activeTask) void window.ohmycode.swarm.merge(activeTask.id, agentId);
-              }}
-            />
-          ) : (
-            <SwarmWizard
-              step={wizardStep}
-              workspacePath={activeTask?.workspacePath ?? workspacePath}
-              models={models}
-              skills={skills}
-              mcps={mcps}
-              questions={activeTask?.pendingQuestions}
-              plan={activeTask?.plan}
-              onSelectWorkspace={() => {
-                void window.ohmycode.swarm.selectWorkspace().then((dir) => { if (dir) setWorkspacePath(dir); });
-              }}
-              onSubmitConfig={(config) => {
-                void window.ohmycode.swarm.create({ ...config, workspacePath }).then((created) => {
-                  setTasks((prev) => [created, ...prev]);
-                  setSelectedId(created.id);
-                  setActiveTask(created);
-                });
-              }}
-              onSubmitAnswers={(answers, freeText) => {
-                if (!activeTask) return;
-                void window.ohmycode.swarm.answer(activeTask.id, { ...answers, note: freeText });
-              }}
-              onConfirmPlan={() => {
-                if (!activeTask) return;
-                void window.ohmycode.swarm.confirm(activeTask.id);
-              }}
-              onRevisePlan={(note) => {
-                if (!activeTask) return;
-                void window.ohmycode.swarm.answer(activeTask.id, { revise: note });
-              }}
-            />
-          )}
-        </div>
-      </div>
+      <ConfirmDialog
+        open={Boolean(pendingDelete)}
+        title={t("swarm.deleteTitle")}
+        description={t("swarm.deleteDescription", { title: pendingDelete?.title ?? "" })}
+        confirmLabel={t("common.delete")}
+        onCancel={() => setPendingDelete(null)}
+        onConfirm={async () => {
+          if (!pendingDelete) return;
+          const id = pendingDelete.id;
+          await window.ohmycode.swarm.delete(id);
+          setTasks((prev) => prev.filter((item) => item.id !== id));
+          if (selectedId === id) selectTask(null);
+          setPendingDelete(null);
+        }}
+      />
     </AppShell>
   );
 }

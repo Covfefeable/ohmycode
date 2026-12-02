@@ -1,0 +1,443 @@
+.root {
+  position: relative;
+  width: 100%;
+  height: 100%;
+  min-width: 0;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
+  background: var(--gradient-workspace);
+}
+
+.stepHeader {
+  flex-shrink: 0;
+  width: min(var(--chat-content-width), calc(100% - var(--chat-gutter) * 2));
+  margin: 0 auto;
+  padding: calc(var(--window-titlebar-height) + var(--space-2)) 0 var(--space-3);
+  border-bottom: 1px solid var(--color-border-subtle);
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-4);
+}
+
+.titleGroup {
+  min-width: 0;
+}
+
+.titleGroup h1 {
+  margin: 0;
+  font-size: var(--font-title-panel);
+  font-weight: 600;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaceMeta {
+  margin: 2px 0 0;
+  color: var(--color-text-dim);
+  font-size: var(--font-xs);
+  font-family: var(--font-family-mono);
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.stepper {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  flex-shrink: 0;
+}
+
+.stepItem {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-1);
+  padding: 4px 10px;
+  color: var(--color-text-dim);
+  font-size: var(--font-xs);
+}
+
+.stepItem.active {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-weight: 600;
+}
+
+.stepItem.done {
+  border-color: var(--color-border-muted);
+  color: var(--color-accent);
+}
+
+.stepNum {
+  width: 16px;
+  height: 16px;
+  border-radius: var(--radius-sm);
+  background: var(--color-surface-3);
+  display: grid;
+  place-items: center;
+  font-size: 11px;
+  font-weight: 600;
+}
+
+.stepItem.active .stepNum {
+  background: var(--color-accent);
+  color: var(--color-accent-ink);
+}
+
+/* Welcome / Step 1 Configure View */
+.configureStage {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  display: grid;
+  align-content: center;
+  justify-items: center;
+  padding: var(--space-8) var(--chat-gutter);
+}
+
+.configureInner {
+  width: min(var(--chat-content-width), 100%);
+  display: grid;
+  gap: var(--space-6);
+}
+
+.hero {
+  max-width: 660px;
+}
+
+.promptMark {
+  color: var(--color-text-muted);
+  font: 500 24px var(--font-family-mono);
+  margin-bottom: var(--space-5);
+}
+
+.eyebrow {
+  color: var(--color-text-muted);
+  font-size: var(--font-xs);
+  font-weight: 500;
+  margin: 0 0 var(--space-2);
+}
+
+.hero h1 {
+  font-size: clamp(26px, 2.8vw, 34px);
+  font-weight: 600;
+  margin: 0 0 var(--space-3);
+}
+
+.description {
+  color: var(--color-text-muted);
+  line-height: 1.65;
+  margin: 0;
+}
+
+.configToolbar {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space-2);
+}
+
+.workspaceBtn,
+.capTrigger {
+  height: var(--control-height-md);
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-field);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  color: var(--color-text-soft);
+  padding: 0 var(--space-3);
+  font-size: var(--font-control);
+  cursor: pointer;
+  max-width: 320px;
+}
+
+.workspaceBtn:hover,
+.capTrigger:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.workspaceBtn span,
+.capTrigger span {
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+}
+
+.workspaceBtn svg,
+.capTrigger svg {
+  width: 15px;
+  height: 15px;
+  flex: none;
+  color: var(--color-text-muted);
+}
+
+.capPopover {
+  position: relative;
+}
+
+.capMenu {
+  position: absolute;
+  bottom: calc(100% + 8px);
+  left: 0;
+  z-index: var(--z-popover);
+  width: 300px;
+  max-height: 280px;
+  overflow: auto;
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-popover);
+  background: var(--color-surface-1);
+  box-shadow: var(--shadow-popover);
+  padding: var(--space-2);
+  display: grid;
+  gap: 4px;
+}
+
+.capGroupLabel {
+  padding: 4px 8px 2px;
+  color: var(--color-text-dim);
+  font-size: var(--font-xs);
+  font-weight: 500;
+}
+
+.capOption {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-2);
+  border: 0;
+  border-radius: var(--radius-sm);
+  background: transparent;
+  color: var(--color-text-soft);
+  padding: 6px 8px;
+  text-align: left;
+  cursor: pointer;
+}
+
+.capOption:hover {
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.capTokensRow {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+/* Conversation Clarification & Plan Stage */
+.scrollArea {
+  flex: 1;
+  min-height: 0;
+  overflow: auto;
+  padding: var(--space-5) 0 180px;
+}
+
+.chatColumn {
+  width: min(var(--chat-content-width), calc(100% - var(--chat-gutter) * 2));
+  margin: 0 auto;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space-5);
+}
+
+.goalBanner {
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-2);
+  padding: var(--space-3) var(--space-4);
+  align-self: flex-end;
+  max-width: 82%;
+  color: var(--color-text);
+  font-size: var(--font-chat);
+  line-height: var(--line-height-chat);
+}
+
+.thinkingBanner {
+  display: inline-flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text-muted);
+  font-size: var(--font-sm);
+}
+
+.spin {
+  width: 15px;
+  height: 15px;
+  color: var(--color-accent);
+  animation: spin 800ms linear infinite;
+}
+
+@keyframes spin {
+  to { transform: rotate(360deg); }
+}
+
+.interactiveCard {
+  border: 1px solid var(--color-border-strong);
+  border-radius: var(--radius-lg);
+  background: var(--color-surface-1);
+  box-shadow: var(--shadow-composer);
+  padding: var(--space-4) var(--space-5);
+  display: grid;
+  gap: var(--space-4);
+}
+
+.cardHeader {
+  display: flex;
+  align-items: center;
+  gap: var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-md);
+  font-weight: 600;
+}
+
+.cardHeader svg {
+  width: 17px;
+  height: 17px;
+  color: var(--color-accent);
+}
+
+.questionBlock {
+  display: grid;
+  gap: var(--space-2);
+}
+
+.questionTitle {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  gap: var(--space-2);
+  color: var(--color-text);
+  font-size: var(--font-sm);
+  font-weight: 500;
+}
+
+.questionHint {
+  color: var(--color-text-dim);
+  font-size: var(--font-xs);
+  font-weight: 400;
+}
+
+.optionsGrid {
+  display: flex;
+  flex-wrap: wrap;
+  gap: var(--space-2);
+}
+
+.optionBtn {
+  display: inline-flex;
+  align-items: center;
+  gap: 6px;
+  border: 1px solid var(--color-border-field);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  color: var(--color-text-soft);
+  padding: 7px 12px;
+  font-size: var(--font-sm);
+  text-align: left;
+  cursor: pointer;
+  transition: border-color var(--transition-fast), background var(--transition-fast);
+}
+
+.optionBtn:hover {
+  border-color: var(--color-border-strong);
+  background: var(--color-surface-hover);
+  color: var(--color-text);
+}
+
+.optionBtn.selected {
+  border-color: var(--color-accent);
+  background: var(--color-accent-soft);
+  color: var(--color-text);
+  font-weight: 500;
+}
+
+.optionBtn svg {
+  width: 14px;
+  height: 14px;
+  color: var(--color-accent);
+  flex: none;
+}
+
+.noteInput {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-field);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  color: var(--color-text);
+  padding: 8px 12px;
+  font: inherit;
+  font-size: var(--font-sm);
+}
+
+.noteInput:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-focus);
+}
+
+.planSteps {
+  display: grid;
+  gap: var(--space-2);
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+
+.planStepRow {
+  display: grid;
+  grid-template-columns: 24px minmax(0, 1fr);
+  align-items: start;
+  gap: var(--space-2);
+  border: 1px solid var(--color-border-subtle);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-2);
+  padding: 9px 12px;
+  color: var(--color-text-soft);
+  font-size: var(--font-sm);
+  line-height: 1.5;
+}
+
+.planStepIndex {
+  width: 22px;
+  height: 22px;
+  border-radius: var(--radius-sm);
+  background: var(--color-accent-soft);
+  color: var(--color-accent);
+  display: grid;
+  place-items: center;
+  font-size: var(--font-xs);
+  font-weight: 600;
+}
+
+.cardFooter {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
+}
+
+.reviseHint {
+  color: var(--color-text-dim);
+  font-size: var(--font-xs);
+}
+
+.composerDock {
+  position: absolute;
+  right: max(var(--chat-gutter), calc((100% - var(--chat-content-width)) / 2));
+  bottom: var(--space-6);
+  left: max(var(--chat-gutter), calc((100% - var(--chat-content-width)) / 2));
+  z-index: var(--z-composer);
+}

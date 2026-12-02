@@ -1,6 +1,6 @@
 import { defineToolPlugin } from "@ohmycode/agent-runtime";
 import type { ToolCall, ToolDefinition, ToolPlugin } from "@ohmycode/tool-contracts";
-import type { SwarmClarifyingQuestion, SwarmPlan } from "./types.js";
+import type { SwarmClarifyingQuestion, SwarmDecisionMode, SwarmDecisionRequest, SwarmPlan } from "./types.js";
 
 export type SwarmToolHandlers = {
   askQuestions(questions: SwarmClarifyingQuestion[]): Promise<unknown>;
@@ -9,6 +9,7 @@ export type SwarmToolHandlers = {
   sendAgentMessage(input: { agentId: string; message: string }): Promise<unknown>;
   stopAgent(input: { agentId: string }): Promise<unknown>;
   mergeAgentChanges(input: { agentId: string }): Promise<unknown>;
+  askDecision(decision: SwarmDecisionRequest): Promise<unknown>;
   completeTask(input: { summary: string }): Promise<unknown>;
 };
 
@@ -106,13 +107,34 @@ const EXECUTION_DEFINITIONS: ToolDefinition[] = [
   },
 ];
 
+const USER_DECISION_DEFINITION: ToolDefinition = {
+  name: "ask_user_decision",
+  description: "Pause execution and ask the user to decide on a merge conflict or architectural trade-off.",
+  inputSchema: {
+    type: "object",
+    properties: {
+      title: { type: "string" },
+      description: { type: "string" },
+      options: { type: "array", items: { type: "string" } },
+    },
+    required: ["title", "options"],
+  },
+};
+
 export function createSwarmCoordinatorPlugin(
   phase: "clarifying" | "running",
+  decisionMode: SwarmDecisionMode,
   handlers: SwarmToolHandlers,
 ): ToolPlugin {
+  const definitions = phase === "clarifying"
+    ? CLARIFY_DEFINITIONS
+    : decisionMode === "user"
+      ? [...EXECUTION_DEFINITIONS, USER_DECISION_DEFINITION]
+      : EXECUTION_DEFINITIONS;
+
   return defineToolPlugin({
     id: "swarm-coordinator",
-    definitions: phase === "clarifying" ? CLARIFY_DEFINITIONS : EXECUTION_DEFINITIONS,
+    definitions,
     execute: async (call: ToolCall) => {
       const args = call.arguments as Record<string, unknown>;
       if (call.tool === "ask_clarifying_questions") {
@@ -137,6 +159,13 @@ export function createSwarmCoordinatorPlugin(
       }
       if (call.tool === "merge_agent_changes") {
         return handlers.mergeAgentChanges({ agentId: String(args.agentId ?? "") });
+      }
+      if (call.tool === "ask_user_decision") {
+        return handlers.askDecision({
+          title: String(args.title ?? ""),
+          description: args.description ? String(args.description) : undefined,
+          options: (args.options as string[]) ?? [],
+        });
       }
       if (call.tool === "complete_task") {
         return handlers.completeTask({ summary: String(args.summary ?? "") });

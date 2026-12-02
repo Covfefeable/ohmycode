@@ -110,14 +110,50 @@ def _run_lifecycle(client, auth_headers):
             "status": "completed",
             "afterTree": "def456",
             "changedFiles": [{"path": "api/login.py", "operation": "added"}],
-            "merged": True,
             "summary": "Implemented login endpoint",
         },
         headers=auth_headers,
     )
     assert updated.status_code == 200
-    assert updated.get_json()["merged"] is True
     assert updated.get_json()["completedAt"] is not None
+
+    # Terminal state protection: completed worker cannot be overwritten to failed
+    rejected = client.patch(
+        f"/api/swarm/agents/{worker_data['id']}",
+        json={"status": "failed", "errorCode": "turn_already_running"},
+        headers=auth_headers,
+    )
+    assert rejected.status_code == 409
+    assert rejected.get_json()["error"]["code"] == "agent_terminal_state"
+
+    # Merged flag can still be marked on a completed worker
+    merged = client.patch(
+        f"/api/swarm/agents/{worker_data['id']}",
+        json={"merged": True},
+        headers=auth_headers,
+    )
+    assert merged.status_code == 200
+    assert merged.get_json()["merged"] is True
+    assert merged.get_json()["status"] == "completed"
+
+    # User decision pause & resolve
+    paused = client.post(
+        f"/api/swarm/tasks/{task_id}/decision",
+        json={"decision": {"title": "Merge conflict", "options": ["Keep A", "Keep B"]}},
+        headers=auth_headers,
+    )
+    assert paused.status_code == 200
+    assert paused.get_json()["status"] == "waiting_user"
+    assert paused.get_json()["pendingDecision"]["title"] == "Merge conflict"
+
+    resolved = client.post(
+        f"/api/swarm/tasks/{task_id}/decision/resolve",
+        json={"resolution": {"choice": "Keep A"}},
+        headers=auth_headers,
+    )
+    assert resolved.status_code == 200
+    assert resolved.get_json()["status"] == "running"
+    assert resolved.get_json()["pendingDecision"] is None
 
     # Complete task
     done = client.post(
@@ -126,8 +162,10 @@ def _run_lifecycle(client, auth_headers):
         headers=auth_headers,
     )
     assert done.status_code == 200
-    assert done.get_json()["status"] == "completed"
-    assert len(done.get_json()["events"]) >= 6
+    done_data = done.get_json()
+    assert done_data["status"] == "completed"
+    sequences = [ev["sequence"] for ev in done_data["events"]]
+    assert sequences == list(range(1, len(sequences) + 1))
 
     # List & delete
     listed = client.get("/api/swarm/tasks", headers=auth_headers)

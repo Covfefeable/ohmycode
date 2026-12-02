@@ -33,7 +33,7 @@ def create_project(user_id: UUID, device: DeviceContext, payload: dict) -> Proje
         )
     )
     if existing:
-        if existing.kind == "multi_agent":
+        if existing.kind in {"multi_agent", "swarm"}:
             existing.kind = "workspace"
             existing.name = name
             db.session.commit()

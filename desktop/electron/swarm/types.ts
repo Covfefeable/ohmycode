@@ -14,6 +14,12 @@ export type SwarmPlan = {
   steps: string[];
 };
 
+export type SwarmDecisionRequest = {
+  title: string;
+  description?: string;
+  options: string[];
+};
+
 export type SwarmAgentRecord = {
   id: string;
   taskId: string;
@@ -61,6 +67,7 @@ export type SwarmTaskRecord = {
   maxConcurrency: number;
   plan: SwarmPlan | null;
   pendingQuestions: SwarmClarifyingQuestion[] | null;
+  pendingDecision: SwarmDecisionRequest | null;
   baseTree: string;
   summary: string | null;
   errorCode: string | null;
@@ -82,8 +89,18 @@ export type CreateSwarmTaskInput = {
   maxConcurrency?: number;
 };
 
+export type SwarmAgentTelemetry = {
+  activeTool?: string | null;
+  activeTarget?: string | null;
+  reasoningSnippet?: string;
+  recentTools?: string[];
+  usedTokens?: number;
+  startedAt?: string;
+};
+
 export type SwarmStreamEvent =
   | { type: "task.updated"; task: SwarmTaskRecord }
   | { type: "agent.updated"; agent: SwarmAgentRecord }
-  | { type: "agent.activity"; taskId: string; agentId: string; tool?: string; status?: string; delta?: string }
+  | { type: "agent.telemetry"; taskId: string; agentId: string; telemetry: SwarmAgentTelemetry }
+  | { type: "edge.pulse"; taskId: string; fromAgentId: string; toAgentId: string; direction: "dispatch" | "return"; label?: string }
   | { type: "task.error"; taskId: string; error: string };

@@ -8,7 +8,11 @@ export interface DesktopInvocations {
   "swarm:delete": DesktopBridge["swarm"]["delete"];
   "swarm:selectWorkspace": DesktopBridge["swarm"]["selectWorkspace"];
   "swarm:answer": DesktopBridge["swarm"]["answer"];
+  "swarm:steer": DesktopBridge["swarm"]["steer"];
+  "swarm:resolveDecision": DesktopBridge["swarm"]["resolveDecision"];
   "swarm:confirm": DesktopBridge["swarm"]["confirm"];
+  "swarm:sendWorkerMessage": DesktopBridge["swarm"]["sendWorkerMessage"];
+  "swarm:stopAgent": DesktopBridge["swarm"]["stopAgent"];
   "swarm:merge": DesktopBridge["swarm"]["merge"];
   "swarm:fileDiff": DesktopBridge["swarm"]["fileDiff"];
   "swarm:rollback": DesktopBridge["swarm"]["rollback"];

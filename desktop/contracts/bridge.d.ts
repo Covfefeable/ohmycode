@@ -58,7 +58,11 @@ export interface DesktopBridge {
       delete(taskId: string): Promise<void>;
       selectWorkspace(): Promise<string | null>;
       answer(taskId: string, answers: Record<string, unknown>): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
+      steer(taskId: string, message: string): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
+      resolveDecision(taskId: string, resolution: Record<string, unknown>): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
       confirm(taskId: string): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
+      sendWorkerMessage(taskId: string, agentId: string, message: string): Promise<void>;
+      stopAgent(taskId: string, agentId: string): Promise<import("../electron/swarm/types.js").SwarmAgentRecord | null>;
       merge(taskId: string, agentId: string): Promise<{ merged: boolean; conflicts?: string[] }>;
       fileDiff(taskId: string, agentId: string, file: string): Promise<{ path: string; original: string; modified: string }>;
       rollback(taskId: string): Promise<unknown>;
