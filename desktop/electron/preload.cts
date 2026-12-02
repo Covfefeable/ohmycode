@@ -109,6 +109,25 @@ const bridge: DesktopBridge = {
       return () => ipcRenderer.removeListener(channel, listener);
     },
   },
+  swarm: {
+    list: () => invokeDesktop("swarm:list"),
+    get: (taskId) => invokeDesktop("swarm:get", taskId),
+    create: (input) => invokeDesktop("swarm:create", input),
+    delete: (taskId) => invokeDesktop("swarm:delete", taskId),
+    selectWorkspace: () => invokeDesktop("swarm:selectWorkspace"),
+    answer: (taskId, answers) => invokeDesktop("swarm:answer", taskId, answers),
+    confirm: (taskId) => invokeDesktop("swarm:confirm", taskId),
+    merge: (taskId, agentId) => invokeDesktop("swarm:merge", taskId, agentId),
+    fileDiff: (taskId, agentId, file) => invokeDesktop("swarm:fileDiff", taskId, agentId, file),
+    rollback: (taskId) => invokeDesktop("swarm:rollback", taskId),
+    stop: (taskId) => invokeDesktop("swarm:stop", taskId),
+    subscribe: (taskId) => invokeDesktop("swarm:subscribe", taskId),
+    onEvent: (callback) => {
+      const listener = (_event: IpcRendererEvent, payload: Parameters<typeof callback>[0]) => callback(payload);
+      ipcRenderer.on("swarm:event", listener);
+      return () => ipcRenderer.removeListener("swarm:event", listener);
+    },
+  },
   conversations: {
     approvalState: (id) => invokeDesktop("conversations:approval-state", id),
     onApprovalState(id, callback) {

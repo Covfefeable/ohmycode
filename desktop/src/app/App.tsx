@@ -6,7 +6,7 @@ import { LoginPage } from "../pages/login";
 import { RegisterPage } from "../pages/register";
 import { AgentWorkspacePage } from "../pages/agent-workspace";
 import { SettingsPage } from "../pages/settings";
-import { MultiAgentPage } from "../pages/multi-agent";
+import { SwarmPage } from "../pages/swarm";
 import { AuthProvider, useAuth } from "../features/auth-session";
 import { FullScreenLoading } from "../shared/ui/full-screen-loading";
 import { WindowControls } from "../widgets/window-controls";
@@ -39,7 +39,7 @@ function MainApplication() {
           <Route element={<ProtectedRoute />}>
             <Route path="/" element={<AgentWorkspacePage />} />
             <Route path="/settings" element={<SettingsPage />} />
-            <Route path="/agents" element={<MultiAgentPage />} />
+            <Route path="/agents" element={<SwarmPage />} />
           </Route>
           <Route path="*" element={<Navigate to="/" replace />} />
         </Routes>

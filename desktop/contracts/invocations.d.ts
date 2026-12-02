@@ -2,6 +2,18 @@ import type { DesktopBridge } from "./bridge.js";
 
 /** Invoke channels share the public Bridge signatures; event channels are separate. */
 export interface DesktopInvocations {
+  "swarm:list": DesktopBridge["swarm"]["list"];
+  "swarm:get": DesktopBridge["swarm"]["get"];
+  "swarm:create": DesktopBridge["swarm"]["create"];
+  "swarm:delete": DesktopBridge["swarm"]["delete"];
+  "swarm:selectWorkspace": DesktopBridge["swarm"]["selectWorkspace"];
+  "swarm:answer": DesktopBridge["swarm"]["answer"];
+  "swarm:confirm": DesktopBridge["swarm"]["confirm"];
+  "swarm:merge": DesktopBridge["swarm"]["merge"];
+  "swarm:fileDiff": DesktopBridge["swarm"]["fileDiff"];
+  "swarm:rollback": DesktopBridge["swarm"]["rollback"];
+  "swarm:stop": DesktopBridge["swarm"]["stop"];
+  "swarm:subscribe": DesktopBridge["swarm"]["subscribe"];
   "conversations:approval-state": DesktopBridge["conversations"]["approvalState"];
   "conversations:approval-mode": DesktopBridge["conversations"]["setApprovalMode"];
   "conversations:approval-reply": DesktopBridge["conversations"]["replyApproval"];

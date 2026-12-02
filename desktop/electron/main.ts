@@ -11,6 +11,7 @@ import { registerWindowIpc } from "./ipc/register-window-ipc.js";
 import { registerSettingsIpc } from "./ipc/register-settings-ipc.js";
 import { registerProjectsIpc } from "./ipc/register-projects-ipc.js";
 import { registerMultiAgentIpc } from "./ipc/register-multi-agent-ipc.js";
+import { registerSwarmIpc } from "./ipc/register-swarm-ipc.js";
 import { registerUpdateIpc } from "./ipc/register-update-ipc.js";
 import { registerSpeechIpc } from "./ipc/register-speech-ipc.js";
 import { stopSpeech } from "./speech/speech-host.js";
@@ -49,6 +50,7 @@ if (!hasSingleInstanceLock) {
     registerSettingsIpc();
     registerProjectsIpc();
     registerMultiAgentIpc();
+    registerSwarmIpc();
     registerUpdateIpc();
     registerSpeechIpc();
     void createMainWindow();

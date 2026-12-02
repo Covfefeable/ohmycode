@@ -158,7 +158,7 @@ export async function spawnSwarmWorker(
     active.turns.set(updated.id, { agentId: updated.id, turnId, conversationId: updated.conversationId, sandboxPath });
     const unsub = subscribeTurn(turnId, (event) => {
       if (event.type === "item.started" && event.item.kind === "tool") {
-        emit(taskId, { type: "agent.activity", taskId, agentId: updated.id, tool: event.item.name, status: "running" });
+        emit(taskId, { type: "agent.activity", taskId, agentId: updated.id, tool: event.item.tool, status: "running" });
       }
     });
     void waitForTurn(turnId)
