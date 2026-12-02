@@ -13,8 +13,6 @@ from ...models import (
     Message,
     ModelExecution,
     ModelStreamEvent,
-    MultiAgentMessage,
-    MultiAgentNode,
 )
 from .result_references import lock_result_history
 
@@ -69,16 +67,6 @@ def _is_referenced(run: AgentRun) -> bool:
                     _contains_reference(Message.activity, run.id),
                     _contains_reference(Message.context_snapshot, run.id),
                 )
-            )
-        ),
-        exists(
-            db.select(MultiAgentNode.id).where(
-                _contains_reference(MultiAgentNode.final_output, run.id)
-            )
-        ),
-        exists(
-            db.select(MultiAgentMessage.id).where(
-                _contains_reference(MultiAgentMessage.content, run.id)
             )
         ),
     )

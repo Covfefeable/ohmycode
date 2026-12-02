@@ -4,7 +4,7 @@ from uuid import UUID
 from sqlalchemy.orm import selectinload
 
 from app.extensions import db
-from app.models import AgentRun, Message, MultiAgentNode, MultiAgentTask
+from app.models import AgentRun, Message, SwarmAgent, SwarmTask
 
 
 @dataclass(frozen=True)
@@ -18,12 +18,12 @@ def load_trace(*, run_id: UUID | None = None, task_id: UUID | None = None) -> Tr
     query = db.select(AgentRun).options(selectinload(AgentRun.events))
     task = None
     if task_id is not None:
-        task = db.session.get(MultiAgentTask, task_id)
+        task = db.session.get(SwarmTask, task_id)
         if task is None:
             raise ValueError("协作任务不存在")
         query = query.join(
-            MultiAgentNode, MultiAgentNode.conversation_id == AgentRun.conversation_id
-        ).where(MultiAgentNode.task_id == task_id)
+            SwarmAgent, SwarmAgent.conversation_id == AgentRun.conversation_id
+        ).where(SwarmAgent.task_id == task_id)
     else:
         query = query.where(AgentRun.id == run_id)
     runs = list(db.session.scalars(query.order_by(AgentRun.started_at, AgentRun.id)))

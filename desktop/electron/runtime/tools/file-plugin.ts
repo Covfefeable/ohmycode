@@ -2,8 +2,6 @@ import { defineToolPlugin } from "@ohmycode/agent-runtime";
 import type { ToolCall, ToolDefinition, ToolPlugin } from "@ohmycode/tool-contracts";
 import { executeFileTool, MAX_SEARCH_RESULTS } from "../../files/file-tools.js";
 import type { FileToolName, FileToolRequest } from "../../files/types.js";
-import { acquireWorkspaceWriteLock } from "../../multi-agents/workspace-write-lock.js";
-import { recordWorkspaceChanges, snapshotWorkspace } from "../../multi-agents/workspace-changes.js";
 import type { DesktopExecutionContext } from "../types.js";
 
 const FILE_DEFINITIONS: ToolDefinition[] = [
@@ -67,36 +65,15 @@ export function createFilePlugin(options: {
     id: "files",
     definitions: FILE_DEFINITIONS,
     execute: async (call: ToolCall) => {
-      let release: (() => void) | undefined;
-      if (options.executionContext && call.tool === "apply_patch") {
-        const unlock = await acquireWorkspaceWriteLock(
-          options.executionContext.workspacePath,
-          options.executionContext.ownerId,
-        );
-        const before = snapshotWorkspace(options.executionContext.workspacePath);
-        release = () => {
-          void recordWorkspaceChanges(
-            options.executionContext!.ownerId,
-            options.executionContext!.workspacePath,
-            before,
-          ).finally(unlock);
-        };
-      }
-      try {
-        const result = await executeFileTool(
-          call.tool as FileToolName,
-          { ...(call.arguments as FileToolRequest), projectId: options.projectId },
-          options.workspaceRoot,
-          inspectedPaths,
-          options.attachmentPaths,
-        );
-        if (call.tool === "read_file") inspectedPaths.add(result.path);
-        release?.();
-        return result;
-      } catch (error) {
-        release?.();
-        throw error;
-      }
+      const result = await executeFileTool(
+        call.tool as FileToolName,
+        { ...(call.arguments as FileToolRequest), projectId: options.projectId },
+        options.workspaceRoot,
+        inspectedPaths,
+        options.attachmentPaths,
+      );
+      if (call.tool === "read_file") inspectedPaths.add(result.path);
+      return result;
     },
   });
 }

@@ -12,10 +12,6 @@ from app.models import (
     Conversation,
     Message,
     ModelConfiguration,
-    MultiAgent,
-    MultiAgentMessage,
-    MultiAgentNode,
-    MultiAgentTask,
     Project,
     User,
 )
@@ -340,57 +336,6 @@ def test_compaction_failure_preserves_events_and_does_not_publish_a_checkpoint(
         event.id for event in w.run.events if event.event_type == "tool.output"
     ] == original_outputs
     assert w.run.status == "failed"
-
-
-def test_group_chat_uses_the_same_budget_and_advances_its_own_cursor(workspace):
-    w = workspace
-    agent = MultiAgent(user_id=w.user.id, name="Team")
-    db.session.add(agent)
-    db.session.flush()
-    task = MultiAgentTask(
-        agent_id=agent.id, project_id=w.project.id, title="Task", request="Review"
-    )
-    db.session.add(task)
-    db.session.flush()
-    node = MultiAgentNode(
-        task_id=task.id,
-        conversation_id=w.conversation.id,
-        key="host",
-        name="Host",
-        role="Host",
-        instructions="Coordinate",
-    )
-    db.session.add(node)
-    db.session.flush()
-    for sequence in range(1, 6):
-        db.session.add(
-            MultiAgentMessage(
-                task_id=task.id,
-                sequence=sequence,
-                from_node_id=node.id,
-                content=f"message-{sequence} " * 800 if sequence < 5 else "latest-group-message",
-            )
-        )
-    db.session.commit()
-    events, prepared = prepare(w)
-    assert events[0]["type"] == "context.compaction.started"
-    assert latest_checkpoint(w.conversation.id).state["mailboxSequence"] == 4
-    assert "latest-group-message" in json.dumps(prepared.payload["messages"])
-    assert (
-        len(
-            [
-                item
-                for item in prepared.payload["messages"]
-                if "Collaboration group chat" in str(item["content"])
-            ]
-        )
-        == 1
-    )
-    db.session.add(MultiAgentMessage(task_id=task.id, sequence=6, content="new-group-message"))
-    db.session.commit()
-    _, prepared = prepare(w)
-    assert "new-group-message" in json.dumps(prepared.payload["messages"])
-    assert "message-1" not in json.dumps(prepared.payload["messages"])
 
 
 def test_threshold_comes_from_user_configuration(workspace):

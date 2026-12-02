@@ -15,9 +15,6 @@ from app.models import (
     Conversation,
     Message,
     ModelConfiguration,
-    MultiAgent,
-    MultiAgentNode,
-    MultiAgentTask,
     Project,
     User,
 )
@@ -277,41 +274,6 @@ def test_artifact_paths_cannot_escape_the_workspace(recorded_run, tmp_path):
             review="passed",
             workspace=tmp_path,
         )
-
-
-def test_database_loader_scopes_a_group_task_to_its_members(recorded_run):
-    w = recorded_run
-    agent = MultiAgent(user_id=w.user.id, name="Team")
-    db.session.add(agent)
-    db.session.flush()
-    task = MultiAgentTask(
-        agent_id=agent.id,
-        project_id=w.project.id,
-        title="Task",
-        request="Ask",
-        status="waiting_user",
-    )
-    db.session.add(task)
-    db.session.flush()
-    db.session.add(
-        MultiAgentNode(
-            task_id=task.id,
-            conversation_id=w.conversation.id,
-            key="host",
-            name="Host",
-            role="Host",
-            instructions="Ask",
-        )
-    )
-    unrelated = Conversation(project_id=w.project.id)
-    db.session.add(unrelated)
-    db.session.flush()
-    db.session.add(AgentRun(conversation_id=unrelated.id, status="completed"))
-    db.session.commit()
-    trace = load_trace(task_id=task.id)
-    assert trace.status == "waiting_user"
-    assert [run.id for run in trace.runs] == [w.run.id]
-    assert trace.answers == ["The expression is left + right."]
 
 
 def test_comparison_includes_tool_metrics_and_keeps_missing_usage_unknown(recorded_run):

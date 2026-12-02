@@ -5,7 +5,7 @@ from uuid import UUID
 from sqlalchemy.orm import selectinload
 
 from ...extensions import db
-from ...models import AgentRun, ContextCheckpoint, Message, MultiAgentMessage, MultiAgentNode
+from ...models import AgentRun, ContextCheckpoint, Message
 from .config import RECENT_FULL_TURNS
 from .image_context import text_only_images
 from .tool_history import bounded_tool_result_content
@@ -282,31 +282,5 @@ def _conversation_blocks(
 
 
 def mailbox_blocks(conversation_id: UUID, after_sequence: int = 0) -> list[ContextBlock]:
-    messages = list(
-        db.session.scalars(
-            db.select(MultiAgentMessage)
-            .join(MultiAgentNode, MultiAgentNode.task_id == MultiAgentMessage.task_id)
-            .where(
-                MultiAgentNode.conversation_id == conversation_id,
-                MultiAgentMessage.sequence > after_sequence,
-            )
-            .order_by(MultiAgentMessage.sequence)
-        )
-    )
-    return [
-        ContextBlock(
-            [
-                {
-                    "role": "system",
-                    "content": (
-                        "Collaboration group chat "
-                        f"[{item.from_node.name if item.from_node else 'User'} "
-                        f"@ {item.to_node.name if item.to_node else 'User'}]:\n{item.content}"
-                    ),
-                }
-            ],
-            {"mailboxSequence": item.sequence},
-            keep=index == len(messages) - 1,
-        )
-        for index, item in enumerate(messages)
-    ]
+    del conversation_id, after_sequence
+    return []

@@ -51,21 +51,6 @@ export interface DesktopBridge {
       createConversation(projectId: string, title: string): Promise<Domain.LocalConversation>;
       deleteConversation(projectId: string, conversationId: string): Promise<void>;
     };
-    multiAgents: {
-      list(): Promise<Domain.MultiAgentSummary[]>;
-      create(payload: { name: string; description: string; division: string }): Promise<Domain.MultiAgentSummary>;
-      update(agentId: string, payload: Partial<Domain.MultiAgentSummary>): Promise<Domain.MultiAgentSummary>;
-      delete(agentId: string): Promise<void>;
-      selectWorkspace(): Promise<string | null>;
-      createTask(agentId: string, request: string, workspacePath: string, executionLimit: number): Promise<Domain.MultiAgentTask>;
-      getTask(taskId: string): Promise<Domain.MultiAgentTask>;
-      getRunDetail(messageId: string): Promise<Domain.MultiAgentRunDetail>;
-      deleteTask(taskId: string): Promise<void>;
-      runTask(taskId: string, requestId: string): Promise<Domain.MultiAgentTask>;
-      stopTask(requestId: string | null, taskId?: string): Promise<void>;
-      sendMessage(taskId: string, nodeId: string, content: string): Promise<Domain.MultiAgentTask>;
-      onEvent(requestId: string, callback: (event: Domain.MultiAgentRunEvent) => void): () => void;
-    };
     swarm: {
       list(): Promise<import("../electron/swarm/types.js").SwarmTaskRecord[]>;
       get(taskId: string): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;

@@ -89,26 +89,6 @@ const bridge: DesktopBridge = {
     createConversation: (projectId, title) => invokeDesktop("projects:create-conversation", projectId, title),
     deleteConversation: (projectId, conversationId) => invokeDesktop("projects:delete-conversation", projectId, conversationId),
   },
-  multiAgents: {
-    list: () => invokeDesktop("multi-agents:list"),
-    create: (payload) => invokeDesktop("multi-agents:create", payload),
-    update: (agentId, payload) => invokeDesktop("multi-agents:update", agentId, payload),
-    delete: (agentId) => invokeDesktop("multi-agents:delete", agentId),
-    selectWorkspace: () => invokeDesktop("multi-agents:select-workspace"),
-    createTask: (agentId, request, workspacePath, executionLimit) => invokeDesktop("multi-agents:create-task", agentId, request, workspacePath, executionLimit),
-    getTask: (taskId) => invokeDesktop("multi-agents:get-task", taskId),
-    getRunDetail: (messageId) => invokeDesktop("multi-agents:get-run-detail", messageId),
-    deleteTask: (taskId) => invokeDesktop("multi-agents:delete-task", taskId),
-    runTask: (taskId, requestId) => invokeDesktop("multi-agents:run-task", taskId, requestId),
-    stopTask: (requestId, taskId) => invokeDesktop("multi-agents:stop-task", requestId, taskId),
-    sendMessage: (taskId, nodeId, content) => invokeDesktop("multi-agents:send-message", taskId, nodeId, content),
-    onEvent: (requestId, callback) => {
-      const channel = `multi-agent:event:${requestId}`;
-      const listener = (_event: IpcRendererEvent, streamEvent: MultiAgentRunEvent) => callback(streamEvent);
-      ipcRenderer.on(channel, listener);
-      return () => ipcRenderer.removeListener(channel, listener);
-    },
-  },
   swarm: {
     list: () => invokeDesktop("swarm:list"),
     get: (taskId) => invokeDesktop("swarm:get", taskId),

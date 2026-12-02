@@ -56,18 +56,6 @@ export interface DesktopInvocations {
   "projects:delete": DesktopBridge["projects"]["delete"];
   "projects:create-conversation": DesktopBridge["projects"]["createConversation"];
   "projects:delete-conversation": DesktopBridge["projects"]["deleteConversation"];
-  "multi-agents:list": DesktopBridge["multiAgents"]["list"];
-  "multi-agents:create": DesktopBridge["multiAgents"]["create"];
-  "multi-agents:update": DesktopBridge["multiAgents"]["update"];
-  "multi-agents:delete": DesktopBridge["multiAgents"]["delete"];
-  "multi-agents:select-workspace": DesktopBridge["multiAgents"]["selectWorkspace"];
-  "multi-agents:create-task": DesktopBridge["multiAgents"]["createTask"];
-  "multi-agents:get-task": DesktopBridge["multiAgents"]["getTask"];
-  "multi-agents:get-run-detail": DesktopBridge["multiAgents"]["getRunDetail"];
-  "multi-agents:delete-task": DesktopBridge["multiAgents"]["deleteTask"];
-  "multi-agents:run-task": DesktopBridge["multiAgents"]["runTask"];
-  "multi-agents:stop-task": DesktopBridge["multiAgents"]["stopTask"];
-  "multi-agents:send-message": DesktopBridge["multiAgents"]["sendMessage"];
   "conversations:get": DesktopBridge["conversations"]["get"];
   "conversations:history": DesktopBridge["conversations"]["history"];
   "conversations:search-messages": DesktopBridge["conversations"]["searchMessages"];

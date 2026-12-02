@@ -17,7 +17,6 @@ import {
   createDynamicMcpPlugin,
   DynamicToolCatalog,
 } from "./tools/capability-plugins.js";
-import { createCollaborationPlugin } from "./tools/collaboration-plugin.js";
 import { createSwarmCoordinatorPlugin } from "../swarm/swarm-plugin.js";
 import { getSwarmToolHandlers } from "../swarm/swarm-scheduler.js";
 import { createFilePlugin } from "./tools/file-plugin.js";
@@ -84,8 +83,6 @@ export class DesktopToolRegistry implements ToolExecutor {
     if (options.executionContext?.swarm) {
       const { taskId, phase } = options.executionContext.swarm;
       this.registry.register(createSwarmCoordinatorPlugin(phase, getSwarmToolHandlers(taskId, options.executionContext.ownerId)));
-    } else if (options.executionContext) {
-      this.registry.register(createCollaborationPlugin(options.executionContext));
     }
     if (options.supportsVision) {
       this.registry.register(createImagePlugin(options));
