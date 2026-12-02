@@ -10,6 +10,7 @@ from .multi_agents import multi_agents_bp
 from .projects import projects_bp
 from .sessions import sessions_bp
 from .settings import settings_bp
+from .swarm import swarm_bp
 
 
 def register_routes(app: Flask) -> None:
@@ -22,4 +23,5 @@ def register_routes(app: Flask) -> None:
     app.register_blueprint(projects_bp, url_prefix="/api/projects")
     app.register_blueprint(sessions_bp, url_prefix="/api/sessions")
     app.register_blueprint(settings_bp, url_prefix="/api/settings")
+    app.register_blueprint(swarm_bp, url_prefix="/api/swarm")
     app.register_blueprint(images_bp, url_prefix="/api/images")

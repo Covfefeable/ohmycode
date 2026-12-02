@@ -20,6 +20,7 @@ from .project import Project
 from .retrieval_document import RetrievalDocument
 from .speech_settings import SpeechSettings
 from .speech_voice import SpeechVoice
+from .swarm import SwarmAgent, SwarmEvent, SwarmTask
 from .user import User
 
 __all__ = [
@@ -45,5 +46,8 @@ __all__ = [
     "User",
     "SpeechSettings",
     "SpeechVoice",
+    "SwarmAgent",
+    "SwarmEvent",
+    "SwarmTask",
     "WorkspaceChange",
 ]

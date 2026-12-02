@@ -23,6 +23,7 @@
     "preview": "vite preview"
   },
   "dependencies": {
+    "@dagrejs/dagre": "^3.1.4",
     "@lexical/react": "0.49.0",
     "@lexical/utils": "0.49.0",
     "@modelcontextprotocol/sdk": "1.30.0",
@@ -35,6 +36,7 @@
     "@ohmycode/tool-contracts": "workspace:*",
     "@ohmycode/web-effects": "workspace:*",
     "@vitejs/plugin-react": "6.1.0",
+    "@xyflow/react": "^13.0.3",
     "anser": "2.3.5",
     "fflate": "0.8.3",
     "i18next": "26.4.0",
