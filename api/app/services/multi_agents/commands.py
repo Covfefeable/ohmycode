@@ -1,3 +1,4 @@
+from datetime import UTC, datetime
 from pathlib import PurePosixPath, PureWindowsPath
 from uuid import UUID
 
@@ -231,11 +232,15 @@ def post_message(user_id: UUID, node_id: UUID, payload: dict) -> MultiAgentMessa
             raise ServiceError("agent_cannot_schedule_itself", 409)
         if source.task.execution_count >= source.task.execution_limit:
             target = host_for(source.task)
+    run = current_run(source)
+    if run and run.status == "running":
+        run.status = "completed"
+        run.completed_at = datetime.now(UTC)
     message = MultiAgentMessage(
         task_id=source.task_id,
         sequence=next_message_sequence(source.task_id),
         from_node_id=source.id,
-        run_id=run.id if (run := current_run(source)) else None,
+        run_id=run.id if run else None,
         to_node_id=target.id if target else None,
         message_type="message",
         sender_type="agent",
