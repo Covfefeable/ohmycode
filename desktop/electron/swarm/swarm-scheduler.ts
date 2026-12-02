@@ -4,6 +4,7 @@ import { app, dialog } from "electron";
 import { ApiError, apiRequest } from "../api/api-client.js";
 import { SwarmWorkspaceManager } from "../files/swarm-workspace.js";
 import { interruptTurn, startTurn, subscribeTurn, waitForTurn } from "../runtime/desktop-runtime-host.js";
+import type { SwarmToolHandlers } from "./swarm-plugin.js";
 import type {
   CreateSwarmTaskInput,
   SwarmAgentRecord,
@@ -75,6 +76,91 @@ export async function selectSwarmWorkspace(): Promise<string | null> {
   return result.canceled || !result.filePaths[0] ? null : path.resolve(result.filePaths[0]);
 }
 
+function coordinatorOf(task: SwarmTaskRecord): SwarmAgentRecord | undefined {
+  return task.agents.find((a) => a.isCoordinator);
+}
+
+function runCoordinatorTurn(task: SwarmTaskRecord, prompt: string, phase: "clarifying" | "running"): void {
+  const coordinator = coordinatorOf(task);
+  if (!coordinator?.conversationId) return;
+  const active = ensureActive(task);
+  const { turnId } = startTurn({
+    threadId: coordinator.conversationId,
+    content: prompt,
+    modelId: task.coordinatorModelId ?? undefined,
+    reasoningEffort: task.reasoningEffort || undefined,
+    executionContext: {
+      ownerId: coordinator.id,
+      workspacePath: task.workspacePath,
+      isHost: true,
+      swarm: { taskId: task.id, phase },
+    },
+  });
+  active.turns.set(coordinator.id, { agentId: coordinator.id, turnId, conversationId: coordinator.conversationId });
+  const unsub = subscribeTurn(turnId, (event) => {
+    if (event.type === "item.started" && event.item.kind === "tool") {
+      emit(task.id, { type: "agent.activity", taskId: task.id, agentId: coordinator.id, tool: event.item.tool, status: "running" });
+    }
+  });
+  void waitForTurn(turnId)?.finally(() => {
+    unsub();
+    active.turns.delete(coordinator.id);
+  });
+}
+
+export function getSwarmToolHandlers(taskId: string, coordinatorId: string): SwarmToolHandlers {
+  return {
+    askQuestions: async (questions) => {
+      await askSwarmQuestions(taskId, questions);
+      return { status: "waiting_for_user_answers", count: questions.length };
+    },
+    proposePlan: async (plan) => {
+      await proposeSwarmPlan(taskId, plan);
+      return { status: "waiting_for_plan_confirmation" };
+    },
+    spawnAgent: async (input) => {
+      const agent = await spawnSwarmWorker(taskId, coordinatorId, input);
+      return { agentId: agent.id, role: agent.role, status: agent.status };
+    },
+    sendAgentMessage: async ({ agentId, message }) => {
+      const task = await getSwarmTask(taskId);
+      const agent = task.agents.find((a) => a.id === agentId);
+      if (!agent?.conversationId) throw new Error("agent_not_found");
+      startTurn({
+        threadId: agent.conversationId,
+        content: message,
+        modelId: agent.modelId ?? undefined,
+        executionContext: { ownerId: agent.id, workspacePath: agent.sandboxPath || task.workspacePath, isHost: false },
+      });
+      return { sent: true, agentId };
+    },
+    stopAgent: async ({ agentId }) => {
+      const active = activeTasks.get(taskId);
+      const turn = active?.turns.get(agentId);
+      if (turn) {
+        await interruptTurn(turn.turnId).catch(() => undefined);
+        closeBrowserSession?.(turn.conversationId);
+        active?.turns.delete(agentId);
+      }
+      const updated = await apiRequest<SwarmAgentRecord>(`/api/swarm/agents/${agentId}`, {
+        method: "PATCH",
+        body: JSON.stringify({ status: "cancelled" }),
+      });
+      emit(taskId, { type: "agent.updated", agent: updated });
+      return { stopped: true, agentId };
+    },
+    mergeAgentChanges: ({ agentId }) => mergeSwarmAgentChanges(taskId, agentId),
+    completeTask: async ({ summary }) => {
+      const task = await apiRequest<SwarmTaskRecord>(`/api/swarm/tasks/${taskId}/complete`, {
+        method: "POST",
+        body: JSON.stringify({ summary }),
+      });
+      emit(taskId, { type: "task.updated", task });
+      return { completed: true };
+    },
+  };
+}
+
 export async function createSwarmTask(input: CreateSwarmTaskInput): Promise<SwarmTaskRecord> {
   const resolved = path.resolve(input.workspacePath);
   const info = await stat(resolved).catch(() => null);
@@ -85,6 +171,13 @@ export async function createSwarmTask(input: CreateSwarmTaskInput): Promise<Swar
   });
   ensureActive(task);
   emit(task.id, { type: "task.updated", task });
+  const clarifyPrompt = [
+    `你是本次多 Agent 协作的 Coordinator。用户目标：\n${task.goal}`,
+    `工作区：${task.workspacePath}`,
+    `中间决策模式：${task.decisionMode === "user" ? "由用户决策" : "由 Coordinator 自行处理"}`,
+    "请先判断是否还有缺失的关键信息。如果有，调用 ask_clarifying_questions 向用户提出带可点选选项的问题；如果信息已充分，直接调用 propose_plan 输出具体执行方案。",
+  ].join("\n\n");
+  runCoordinatorTurn(task, clarifyPrompt, "clarifying");
   return task;
 }
 
@@ -103,6 +196,11 @@ export async function answerSwarmQuestions(taskId: string, answers: Record<strin
     body: JSON.stringify({ answers }),
   });
   emit(taskId, { type: "task.updated", task });
+  runCoordinatorTurn(
+    task,
+    `用户已回复澄清信息：\n${JSON.stringify(answers, null, 2)}\n\n如果仍有必须确认的问题，请继续调用 ask_clarifying_questions；否则调用 propose_plan 输出最终执行方案。`,
+    "clarifying",
+  );
   return task;
 }
 
@@ -125,6 +223,11 @@ export async function confirmSwarmPlan(taskId: string): Promise<SwarmTaskRecord>
   const active = ensureActive(task);
   active.cancelled = false;
   emit(taskId, { type: "task.updated", task });
+  runCoordinatorTurn(
+    task,
+    `用户已确认执行方案，现在进入并行执行阶段。请使用 spawn_agent 并行派发独立子任务（每个子 Agent 拥有独立工作区沙箱，互不冲突），完成后使用 merge_agent_changes 合并变更，全部完成后调用 complete_task。`,
+    "running",
+  );
   return task;
 }
 
@@ -174,6 +277,16 @@ export async function spawnSwarmWorker(
         });
         emit(taskId, { type: "agent.updated", agent: done });
         if (updated.needsBrowser && updated.conversationId) closeBrowserSession?.(updated.conversationId);
+        if (!active.cancelled) {
+          const latestTask = await getSwarmTask(taskId);
+          if (latestTask.status === "running") {
+            runCoordinatorTurn(
+              latestTask,
+              `子 Agent「${done.role}」(${done.id}) 已完成。\n改动文件数：${changedFiles.length}\n摘要：${done.summary || "(无)"}`,
+              "running",
+            );
+          }
+        }
       })
       .catch(async (err) => {
         unsub();

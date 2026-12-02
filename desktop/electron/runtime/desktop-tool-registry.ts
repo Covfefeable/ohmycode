@@ -18,6 +18,8 @@ import {
   DynamicToolCatalog,
 } from "./tools/capability-plugins.js";
 import { createCollaborationPlugin } from "./tools/collaboration-plugin.js";
+import { createSwarmCoordinatorPlugin } from "../swarm/swarm-plugin.js";
+import { getSwarmToolHandlers } from "../swarm/swarm-scheduler.js";
 import { createFilePlugin } from "./tools/file-plugin.js";
 import { createImagePlugin } from "./tools/image-plugin.js";
 import { createTaskPlanPlugin } from "./tools/task-plan-plugin.js";
@@ -79,7 +81,10 @@ export class DesktopToolRegistry implements ToolExecutor {
     this.registry.register(createTaskPlanPlugin());
     this.registry.register(createBrowserPlugin(activeBrowser(), options.conversationId, options.supportsVision, options.execution.signal));
     this.registry.register(createAndroidPlugin(androidHost(), options.conversationId, options.supportsVision, options.execution.signal));
-    if (options.executionContext) {
+    if (options.executionContext?.swarm) {
+      const { taskId, phase } = options.executionContext.swarm;
+      this.registry.register(createSwarmCoordinatorPlugin(phase, getSwarmToolHandlers(taskId, options.executionContext.ownerId)));
+    } else if (options.executionContext) {
       this.registry.register(createCollaborationPlugin(options.executionContext));
     }
     if (options.supportsVision) {

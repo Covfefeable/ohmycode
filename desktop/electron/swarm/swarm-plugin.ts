@@ -1,4 +1,5 @@
-import { defineToolPlugin, type ToolCall, type ToolDefinition, type ToolPlugin } from "@ohmycode/tool-contracts";
+import { defineToolPlugin } from "@ohmycode/agent-runtime";
+import type { ToolCall, ToolDefinition, ToolPlugin } from "@ohmycode/tool-contracts";
 import type { SwarmClarifyingQuestion, SwarmPlan } from "./types.js";
 
 export type SwarmToolHandlers = {
@@ -114,13 +115,13 @@ export function createSwarmCoordinatorPlugin(
     definitions: phase === "clarifying" ? CLARIFY_DEFINITIONS : EXECUTION_DEFINITIONS,
     execute: async (call: ToolCall) => {
       const args = call.arguments as Record<string, unknown>;
-      if (call.name === "ask_clarifying_questions") {
+      if (call.tool === "ask_clarifying_questions") {
         return handlers.askQuestions((args.questions as SwarmClarifyingQuestion[]) ?? []);
       }
-      if (call.name === "propose_plan") {
+      if (call.tool === "propose_plan") {
         return handlers.proposePlan({ summary: String(args.summary ?? ""), steps: (args.steps as string[]) ?? [] });
       }
-      if (call.name === "spawn_agent") {
+      if (call.tool === "spawn_agent") {
         return handlers.spawnAgent({
           role: String(args.role ?? ""),
           prompt: String(args.prompt ?? ""),
@@ -128,19 +129,19 @@ export function createSwarmCoordinatorPlugin(
           needsBrowser: Boolean(args.needsBrowser),
         });
       }
-      if (call.name === "send_agent_message") {
+      if (call.tool === "send_agent_message") {
         return handlers.sendAgentMessage({ agentId: String(args.agentId ?? ""), message: String(args.message ?? "") });
       }
-      if (call.name === "stop_agent") {
+      if (call.tool === "stop_agent") {
         return handlers.stopAgent({ agentId: String(args.agentId ?? "") });
       }
-      if (call.name === "merge_agent_changes") {
+      if (call.tool === "merge_agent_changes") {
         return handlers.mergeAgentChanges({ agentId: String(args.agentId ?? "") });
       }
-      if (call.name === "complete_task") {
+      if (call.tool === "complete_task") {
         return handlers.completeTask({ summary: String(args.summary ?? "") });
       }
-      throw new Error(`unknown_swarm_tool:${call.name}`);
+      throw new Error(`unknown_swarm_tool:${call.tool}`);
     },
   });
 }
