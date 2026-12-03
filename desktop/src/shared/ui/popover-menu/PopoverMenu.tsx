@@ -34,13 +34,20 @@ export function PopoverMenu({ trigger, children, mode = "click" }: PopoverMenuPr
       if (!rootRef.current?.contains(event.target as Node) && !(event.target as Element).closest?.(`[data-popover-menu]`)) setOpen(false);
     };
     const dismiss = () => setOpen(false);
+    const onScroll = (event: Event) => {
+      if (event.target instanceof Element && event.target.closest("[data-popover-menu]")) return;
+      dismiss();
+    };
+    const onKeyDown = (event: KeyboardEvent) => { if (event.key === "Escape") dismiss(); };
     document.addEventListener("pointerdown", close);
     window.addEventListener("resize", dismiss);
-    window.addEventListener("scroll", dismiss, true);
+    window.addEventListener("scroll", onScroll, true);
+    document.addEventListener("keydown", onKeyDown);
     return () => {
       document.removeEventListener("pointerdown", close);
       window.removeEventListener("resize", dismiss);
-      window.removeEventListener("scroll", dismiss, true);
+      window.removeEventListener("scroll", onScroll, true);
+      document.removeEventListener("keydown", onKeyDown);
     };
   }, [open]);
 

@@ -1,6 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
 import { isTerminalAgentStatus } from "@ohmycode/protocol";
-import { ArrowUp, Check, FileCode2, GitMerge, Globe, MessageSquare, Square } from "lucide-react";
+import { ArrowUp, Check, FileCode2, GitMerge, Globe, MessageSquare, Square, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrowserPanel } from "../../features/browser-panel/BrowserPanel";
 import { useFeedback } from "../../features/feedback";
@@ -27,9 +27,10 @@ type Props = {
   onMerge(agentId: string): Promise<void>;
   onSendMessage(agentId: string, message: string): Promise<void>;
   onStopAgent(agentId: string): Promise<void>;
+  onClose(): void;
 };
 
-export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAgent }: Props) {
+export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAgent, onClose }: Props) {
   const { t } = useTranslation();
   const { toast } = useFeedback();
   const panelRef = useRef<HTMLElement>(null);
@@ -125,15 +126,18 @@ export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAg
             {t(`swarm.agent_${agent.status}`)}
           </span>
         </div>
-        {!agent.isCoordinator && agent.status === "running" && (
-          <div className={styles.headerActions}>
+        <div className={styles.headerActions}>
+          {!agent.isCoordinator && agent.status === "running" && (
             <Tooltip content={t("swarm.stopAgent")}>
               <IconButton tone="danger" aria-label={t("swarm.stopAgent")} onClick={() => void onStopAgent(agent.id)}>
                 <Square size={13} />
               </IconButton>
             </Tooltip>
-          </div>
-        )}
+          )}
+          <Tooltip content={t("common.close")}>
+            <IconButton aria-label={t("common.close")} onClick={onClose}><X size={15} /></IconButton>
+          </Tooltip>
+        </div>
       </header>
 
       <div className={styles.tabs} role="tablist">

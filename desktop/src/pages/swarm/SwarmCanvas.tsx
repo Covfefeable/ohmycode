@@ -24,15 +24,11 @@ import {
   Activity,
   ArrowUp,
   Check,
-  ChevronDown,
-  ChevronUp,
   Clock,
   Cpu,
   FileDiff,
   Globe,
-  LoaderCircle,
   Maximize2,
-  RotateCcw,
   ShieldQuestion,
   Square,
 } from "lucide-react";
@@ -42,7 +38,10 @@ import { Button } from "../../shared/ui/button";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog";
 import { IconButton } from "../../shared/ui/icon-button";
 import { Tooltip } from "../../shared/ui/tooltip";
+import { PopoverMenu } from "../../shared/ui/popover-menu";
 import { SwarmInspector } from "./SwarmInspector";
+import { activitySummaryKeys, groupActivitySteps } from "../../features/conversation-chat/activity-timeline/activity-groups";
+import { toolResultFailed } from "../../features/conversation-chat/activity-timeline/tool-presentation";
 import styles from "./SwarmCanvas.module.css";
 
 type SwarmTask = Awaited<ReturnType<typeof window.ohmycode.swarm.get>>;
@@ -111,7 +110,18 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
   const description = agent.status === "failed"
     ? agent.errorCode === "runtime_restarted" ? t("swarm.workerInterrupted") : agent.errorCode || t("swarm.workerFailed")
     : agent.summary || agent.prompt;
-  const descriptionPreview = description.length > 200 ? `${description.slice(0, 200).trimEnd()}…` : description;
+  const activity = groupActivitySteps((telemetry?.recentActivity ?? []).flatMap((item): AgentActivityStep[] => {
+    if (item.kind === "agent_message") return [{ id: item.id, type: "message", content: item.content ?? "", status: item.status === "in_progress" ? "running" : "completed" }];
+    if (item.kind === "tool" && item.tool) return [{ id: item.id, type: "tool", tool: item.tool, input: item.input, result: item.output, status: item.status === "in_progress" ? "running" : "completed" }];
+    return [];
+  })).slice(-2).map((entry) => ({
+    id: entry.id,
+    text: entry.type === "message" ? entry.content : [
+      activitySummaryKeys(entry.steps).map((key) => t(key)).join(t("agent.groupSeparator")),
+      entry.steps.some((step) => step.type === "tool" && toolResultFailed(step.result)) ? t("agent.toolFailed") : "",
+    ].filter(Boolean).join(" · "),
+  }));
+  if (!activity.length) activity.push({ id: "description", text: description });
 
   return (
     <div
@@ -137,25 +147,9 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
         </span>
       </div>
 
-      {telemetry?.activeTool ? (
-        <div className={styles.liveToolBar}>
-          <LoaderCircle className={styles.liveToolSpinner} />
-          <span className={styles.liveToolName}>{telemetry.activeTool}</span>
-          {telemetry.activeTarget && <span className={styles.liveToolTarget}>{telemetry.activeTarget}</span>}
-        </div>
-      ) : telemetry?.reasoningSnippet && (agent.status === "running" || agent.status === "waiting") ? (
-        <p className={styles.thinkingStream}>{telemetry.reasoningSnippet}</p>
-      ) : (
-        <Tooltip content={descriptionPreview} className={styles.nodeDescription}><p className={styles.thinkingLine}>{description}</p></Tooltip>
-      )}
-
-      {telemetry && telemetry.recentTools.length > 0 && (
-        <div className={styles.toolTrail}>
-          {telemetry.recentTools.slice(-3).map((tool, idx) => (
-            <span key={`${tool}-${idx}`} className={styles.trailPill}>{tool}</span>
-          ))}
-        </div>
-      )}
+      <div className={styles.nodeActivity}>
+        {activity.map((entry) => <Tooltip key={entry.id} content={entry.text} className={styles.nodeDescription}><p className={styles.activityLine}>{entry.text}</p></Tooltip>)}
+      </div>
 
       <div className={styles.nodeFooter}>
         <div className={styles.footerBadges}>
@@ -360,7 +354,6 @@ function SwarmCanvasInner({
   const [nodes, setNodes, onNodesChange] = useNodesState<Node<AgentNodeData>>([]);
   const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<FlowEdgeData>>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [feedCollapsed, setFeedCollapsed] = useState(false);
   const [steerText, setSteerText] = useState("");
   const [sendingSteer, setSendingSteer] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState(false);
@@ -593,14 +586,31 @@ function SwarmCanvasInner({
           </div>
 
           <div className={styles.hudActions}>
+            <PopoverMenu trigger={<Tooltip content={t("swarm.eventFeedTitle")}><IconButton aria-label={t("swarm.eventFeedTitle")} aria-haspopup="menu"><Activity size={14} /></IconButton></Tooltip>}>
+              <div className={styles.eventFeed}>
+                <div className={styles.feedHeader}>{t("swarm.eventFeedTitle")} ({feedEvents.length})</div>
+                <div className={styles.feedList}>
+                  {feedEvents.map((ev) => (
+                    <button key={ev.id} type="button" className={styles.feedItem} onClick={() => {
+                      if (!ev.agentId) return;
+                      setSelectedId(ev.agentId);
+                      const targetNode = nodes.find((n) => n.id === ev.agentId);
+                      if (targetNode) void reactFlow.setCenter(targetNode.position.x + 136, targetNode.position.y + 73, { zoom: 1, duration: 280 });
+                    }}>
+                      <span className={styles.feedTime}>{new Date(ev.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}</span>
+                      <span className={styles.feedText}>{formatEventText(ev, t)}</span>
+                    </button>
+                  ))}
+                </div>
+              </div>
+            </PopoverMenu>
             <Tooltip content={t("swarm.fitCanvas")}>
               <IconButton aria-label={t("swarm.fitCanvas")} onClick={() => void reactFlow.fitView({ padding: 0.35, minZoom: 0.15, maxZoom: 0.85, duration: 260 })}>
                 <Maximize2 size={14} />
               </IconButton>
             </Tooltip>
             {task.baseTree && (
-              <Button variant="secondary" onClick={() => setConfirmRollback(true)}>
-                <RotateCcw size={13} />
+              <Button variant="danger" onClick={() => setConfirmRollback(true)}>
                 {t("swarm.rollbackWorkspace")}
               </Button>
             )}
@@ -673,38 +683,6 @@ function SwarmCanvasInner({
           </section>
         )}
 
-        {feedEvents.length > 0 && (
-          <div className={styles.eventFeed}>
-            <button type="button" className={styles.feedHeader} onClick={() => setFeedCollapsed((v) => !v)}>
-              <span>{t("swarm.eventFeedTitle")} ({feedEvents.length})</span>
-              {feedCollapsed ? <ChevronUp size={13} /> : <ChevronDown size={13} />}
-            </button>
-            {!feedCollapsed && (
-              <div className={styles.feedList}>
-                {feedEvents.map((ev) => (
-                  <button
-                    key={ev.id}
-                    type="button"
-                    className={styles.feedItem}
-                    onClick={() => {
-                      if (!ev.agentId) return;
-                      setSelectedId(ev.agentId);
-                      const targetNode = nodes.find((n) => n.id === ev.agentId);
-                      if (targetNode) {
-                        void reactFlow.setCenter(targetNode.position.x + 136, targetNode.position.y + 73, { zoom: 1, duration: 280 });
-                      }
-                    }}
-                  >
-                    <span className={styles.feedTime}>
-                      {new Date(ev.createdAt).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit", second: "2-digit" })}
-                    </span>
-                    <span className={styles.feedText}>{formatEventText(ev, t)}</span>
-                  </button>
-                ))}
-              </div>
-            )}
-          </div>
-        )}
 
         <div className={styles.steeringDock}>
           <input
@@ -740,6 +718,7 @@ function SwarmCanvasInner({
           onMerge={onMergeAgent}
           onSendMessage={onSendWorkerMessage}
           onStopAgent={onStopAgent}
+          onClose={() => setSelectedId(null)}
         />
       )}
 

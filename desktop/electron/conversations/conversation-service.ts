@@ -9,6 +9,7 @@ import { getModels } from "../settings/settings-service.js";
 import { getAndroidState } from "../android/android-service.js";
 import { beginWorkspaceSnapshot } from "../files/snapshot-host.js";
 import { shellLaunch } from "../terminal/platform.js";
+import { swarmInstructions } from "../swarm/instructions.js";
 
 export type ConversationStreamEvent = AgentStreamEvent;
 export type { AgentTask };
@@ -49,6 +50,7 @@ export async function streamMessage(
     `Terminal shell: ${shellLaunch("").executable}.`,
     ...(workspaceRoot ? [`Workspace root: ${workspaceRoot}.`] : []),
     "Use commands supported by this shell. Do not assume POSIX syntax or support for &&.",
+    swarmInstructions(executionContext),
     ...(capabilityScope?.skillInstructions ? [capabilityScope.skillInstructions] : []),
   ].join("\n");
   const transport = new ConversationTransport(execution.signal);

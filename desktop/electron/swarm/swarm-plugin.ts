@@ -123,14 +123,14 @@ const TOOL_TABLE = {
   ),
   list_agents: tool(
     "running",
-    "Read-only query of worker agents in this swarm task (role, status, merged, changedFiles, summary) without starting a turn.",
+    "Read-only worker snapshots including elapsed time, Runtime Item and tool counts, active tools and recent activity. Item count is not model-request count. Poll approximately every 20 seconds while waiting; unchanged activity alone does not imply failure.",
     defineObjectSpec<{ agentId?: string }>({
       agentId: { kind: "string", optional: true, description: "Optional worker agent ID filter." },
     }),
   ),
   send_agent_message: tool(
     "running",
-    "Send follow-up instructions to a live worker agent. Refuses to restart workers that have already completed, cancelled, or failed.",
+    "Send guidance to a live worker without interrupting its Turn or tools. Refuses to restart completed, cancelled, or failed workers.",
     defineObjectSpec<{ agentId: string; message: string }>({
       agentId: { kind: "string" },
       message: { kind: "string" },
@@ -170,6 +170,22 @@ type ToolPayload<K extends SwarmToolName> = typeof TOOL_TABLE[K] extends ToolEnt
 export type SwarmToolHandlers = {
   [K in SwarmToolName]: (input: ToolPayload<K>, call?: ToolCall) => Promise<unknown>;
 };
+
+export function createSwarmWorkerPlugin(send: (message: string) => Promise<unknown>): ToolPlugin {
+  const spec = defineObjectSpec<{ message: string }>({ message: { kind: "string" } });
+  return defineToolPlugin({
+    id: "swarm-worker",
+    definitions: [{
+      name: "send_agent_message",
+      description: "Send an intermediate answer, progress report, or question to your coordinator. Delivery is guidance: neither Turn is interrupted and your task remains running. Continue working after the tool returns; final completion is reported separately.",
+      inputSchema: spec.schema,
+    }],
+    execute: async (call: ToolCall) => {
+      if (call.tool !== "send_agent_message") throw new Error(`unknown_swarm_tool:${call.tool}`);
+      return send(spec.parse((call.arguments ?? {}) as Record<string, unknown>).message);
+    },
+  });
+}
 
 export function createSwarmCoordinatorPlugin(
   phase: "clarifying" | "running",

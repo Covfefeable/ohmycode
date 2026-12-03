@@ -4,7 +4,8 @@ import { app, dialog } from "electron";
 import { ApiError } from "../api/api-client.js";
 import { apiRequest } from "../api/api-client.js";
 import { SwarmWorkspaceManager } from "../files/swarm-workspace.js";
-import { activeThreadTurn, interruptTurn, startTurn, waitForTurn, waitForTurnReady } from "../runtime/desktop-runtime-host.js";
+import { activeThreadTurn, getThreadSnapshot, interruptTurn, startTurn, waitForTurn, waitForTurnReady } from "../runtime/desktop-runtime-host.js";
+import { workerProgress } from "./worker-progress.js";
 import type { CapabilityScope } from "../runtime/types.js";
 import { resolveSwarmCapabilityScope } from "./capability-scope.js";
 import { CoordinatorMailbox, type CoordinatorPhase } from "./coordinator-mailbox.js";
@@ -283,11 +284,13 @@ export function getSwarmToolHandlers(taskId: string, coordinatorId: string): Swa
           role: agent.role,
           status: agent.status,
           merged: agent.merged,
-          changedFiles: agent.changedFiles,
-          summary: agent.summary,
+          changedFileCount: agent.changedFiles.length,
+          changedFiles: agent.changedFiles.slice(0, 20),
+          summary: agent.summary?.slice(0, 1200) ?? null,
           errorCode: agent.errorCode,
           createdAt: agent.createdAt,
           completedAt: agent.completedAt,
+          progress: workerProgress(agent, agent.conversationId ? getThreadSnapshot(agent.conversationId) : null, getTaskTelemetryStore(taskId).get(agent.id)),
         })),
       };
     },
@@ -468,6 +471,7 @@ function launchWorkerTurn(
           isHost: false,
           needsBrowser: agent.needsBrowser,
           capabilityScope,
+          swarm: { taskId: task.id, phase: "running", decisionMode: task.decisionMode },
         },
       });
       ready();
@@ -558,6 +562,21 @@ export async function spawnSwarmWorker(
 
   launchWorkerTurn(task, updated, updated.prompt, baseTree, sandboxPath, true);
   return updated;
+}
+
+export async function reportSwarmWorkerProgress(taskId: string, agentId: string, message: string) {
+  const content = message.trim();
+  if (!content) throw new ApiError(422, "validation_error");
+  const task = await getSwarmTask(taskId);
+  const agent = task.agents.find((entry) => entry.id === agentId && !entry.isCoordinator);
+  if (!agent || !agent.parentAgentId) throw new ApiError(404, "agent_not_found");
+  const active = ensureActive(task);
+  if (active.cancelled || isTerminalTaskStatus(task.status)) throw new ApiError(409, "invalid_task_state");
+  const report = `子 Agent【${agent.role}】(${agent.id}) 中途消息（任务尚未完成）：\n${content}`;
+  await recordTaskInbox(taskId, "worker", report, agent.id);
+  active.mailbox.enqueue(report, "running");
+  emitSwarmEvent(taskId, { type: "edge.pulse", taskId, fromAgentId: agent.id, toAgentId: agent.parentAgentId, direction: "return" });
+  return { sent: true, agentId: agent.parentAgentId, final: false };
 }
 
 export async function sendSwarmWorkerMessage(

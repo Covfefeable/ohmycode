@@ -17,8 +17,8 @@ import {
   createDynamicMcpPlugin,
   DynamicToolCatalog,
 } from "./tools/capability-plugins.js";
-import { createSwarmCoordinatorPlugin } from "../swarm/swarm-plugin.js";
-import { getSwarmToolHandlers } from "../swarm/swarm-scheduler.js";
+import { createSwarmCoordinatorPlugin, createSwarmWorkerPlugin } from "../swarm/swarm-plugin.js";
+import { getSwarmToolHandlers, reportSwarmWorkerProgress } from "../swarm/swarm-scheduler.js";
 import { createFilePlugin } from "./tools/file-plugin.js";
 import { createImagePlugin } from "./tools/image-plugin.js";
 import { createTaskPlanPlugin } from "./tools/task-plan-plugin.js";
@@ -84,7 +84,9 @@ export class DesktopToolRegistry implements ToolExecutor {
     this.registry.register(createAndroidPlugin(androidHost(), options.conversationId, options.supportsVision, options.execution.signal));
     if (options.executionContext?.swarm) {
       const { taskId, phase, decisionMode } = options.executionContext.swarm;
-      this.registry.register(createSwarmCoordinatorPlugin(phase, decisionMode, getSwarmToolHandlers(taskId, options.executionContext.ownerId)));
+      this.registry.register(options.executionContext.isHost
+        ? createSwarmCoordinatorPlugin(phase, decisionMode, getSwarmToolHandlers(taskId, options.executionContext.ownerId))
+        : createSwarmWorkerPlugin((message) => reportSwarmWorkerProgress(taskId, options.executionContext!.ownerId, message)));
     }
     if (options.supportsVision) {
       this.registry.register(createImagePlugin(options));

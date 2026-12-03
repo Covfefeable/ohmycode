@@ -54,6 +54,8 @@ export type SwarmDecisionRequest = {
 };
 
 export type SwarmAgentTelemetry = {
+  recentActivity?: import("./index.js").RuntimeItem[];
+  lastActivityAt?: string;
   startedAt: string;
   activeTool: string | null;
   activeTarget: string | null;

@@ -4,6 +4,13 @@ import type { SwarmAgentTelemetry, SwarmStreamEvent } from "./types.js";
 
 const DELTA_COALESCE_MS = 100;
 
+function compactToolResult(value: unknown): unknown {
+  if (Array.isArray(value)) return value.map(compactToolResult);
+  if (!value || typeof value !== "object") return undefined;
+  const result = value as Record<string, unknown>;
+  return { isError: result.isError === true, error: typeof result.error === "string" ? result.error.slice(0, 200) : undefined, exitCode: result.exitCode };
+}
+
 function extractToolTarget(input: unknown): string | null {
   if (!input || typeof input !== "object") return null;
   const rec = input as Record<string, unknown>;
@@ -18,6 +25,7 @@ function extractToolTarget(input: unknown): string | null {
 export function createInitialTelemetry(previous?: SwarmAgentTelemetry): SwarmAgentTelemetry {
   return {
     startedAt: new Date().toISOString(),
+    recentActivity: previous?.recentActivity ?? [],
     activeTool: null,
     activeTarget: null,
     reasoningSnippet: previous?.reasoningSnippet ?? "",
@@ -72,6 +80,18 @@ export function bindTurnTelemetry(
   };
 
   const unsub = subscribeTurn(turnId, (event: RuntimeEvent) => {
+    current = { ...current, lastActivityAt: new Date().toISOString() };
+    if ((event.type === "item.started" || event.type === "item.completed") && (event.item.kind === "tool" || event.item.kind === "agent_message")) {
+      const items = [...(current.recentActivity ?? [])];
+      const index = items.findIndex((item) => item.id === event.item.id);
+      const item = { ...event.item, input: undefined, output: compactToolResult(event.item.output), content: event.item.content?.slice(0, 400) };
+      if (index >= 0) items[index] = item;
+      else items.push(item);
+      current = { ...current, recentActivity: items.slice(-24) };
+    } else if (event.type === "item.delta") {
+      current = { ...current, recentActivity: current.recentActivity?.map((item) => item.id === event.itemId ? { ...item, content: `${item.content ?? ""}${event.delta}`.slice(0, 400) } : item) };
+    }
+    scheduleFlush();
     if (event.type === "item.started") {
       if (event.item.kind === "reasoning") {
         reasoningIds.add(event.item.id);

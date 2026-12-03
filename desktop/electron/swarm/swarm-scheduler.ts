@@ -20,6 +20,7 @@ export {
   getSwarmToolHandlers,
   mergeSwarmAgentChanges,
   proposeSwarmPlan,
+  reportSwarmWorkerProgress,
   resolveSwarmDecision,
   rollbackSwarmTask,
   selectSwarmWorkspace,
