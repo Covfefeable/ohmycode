@@ -1,23 +1,35 @@
-import type { SwarmFileChange } from "../files/swarm-workspace.js";
+import type {
+  SwarmAgentStatus,
+  SwarmAgentTelemetry,
+  SwarmClarifyingQuestion,
+  SwarmDecisionMode,
+  SwarmDecisionRequest,
+  SwarmFileChange,
+  SwarmPlan,
+  SwarmTaskStatus,
+} from "@ohmycode/protocol";
 
-export type SwarmDecisionMode = "user" | "coordinator";
+export {
+  INTAKE_TASK_STATUSES,
+  SWARM_AGENT_STATUSES,
+  SWARM_DECISION_MODES,
+  SWARM_TASK_STATUSES,
+  TERMINAL_AGENT_STATUSES,
+  TERMINAL_TASK_STATUSES,
+  isIntakeTaskStatus,
+  isTerminalAgentStatus,
+  isTerminalTaskStatus,
+} from "@ohmycode/protocol";
 
-export type SwarmClarifyingQuestion = {
-  id: string;
-  question: string;
-  options: string[];
-  multiSelect?: boolean;
-};
-
-export type SwarmPlan = {
-  summary: string;
-  steps: string[];
-};
-
-export type SwarmDecisionRequest = {
-  title: string;
-  description?: string;
-  options: string[];
+export type {
+  SwarmAgentStatus,
+  SwarmAgentTelemetry,
+  SwarmClarifyingQuestion,
+  SwarmDecisionMode,
+  SwarmDecisionRequest,
+  SwarmFileChange,
+  SwarmPlan,
+  SwarmTaskStatus,
 };
 
 export type SwarmAgentRecord = {
@@ -30,7 +42,7 @@ export type SwarmAgentRecord = {
   isCoordinator: boolean;
   needsBrowser: boolean;
   modelId: string | null;
-  status: "idle" | "running" | "waiting" | "completed" | "failed" | "cancelled";
+  status: SwarmAgentStatus;
   sandboxPath: string;
   baseTree: string;
   afterTree: string;
@@ -58,7 +70,7 @@ export type SwarmTaskRecord = {
   workspacePath: string;
   title: string;
   goal: string;
-  status: "clarifying" | "ready_to_run" | "running" | "waiting_user" | "completed" | "failed" | "cancelled";
+  status: SwarmTaskStatus;
   coordinatorModelId: string | null;
   reasoningEffort: string;
   decisionMode: SwarmDecisionMode;
@@ -89,14 +101,9 @@ export type CreateSwarmTaskInput = {
   maxConcurrency?: number;
 };
 
-export type SwarmAgentTelemetry = {
-  activeTool?: string | null;
-  activeTarget?: string | null;
-  reasoningSnippet?: string;
-  recentTools?: string[];
-  usedTokens?: number;
-  startedAt?: string;
-};
+export type SendWorkerMessageResult =
+  | { sent: true; agentId: string }
+  | { sent: false; code: "agent_already_finished"; status: SwarmAgentStatus; summary: string | null };
 
 export type SwarmStreamEvent =
   | { type: "task.updated"; task: SwarmTaskRecord }

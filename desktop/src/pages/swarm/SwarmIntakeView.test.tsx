@@ -11,8 +11,28 @@ vi.mock("../../features/speech/speech-context", () => ({
 }));
 vi.mock("../../shared/ui/prompt-editor", () => ({
   usePromptCapabilities: () => [],
-  PromptEditor: ({ value, onChange, disabled, ariaLabel }: { value: string; onChange(v: string): void; disabled: boolean; ariaLabel: string }) => (
-    <textarea aria-label={ariaLabel} value={value} disabled={disabled} onChange={(e) => onChange(e.target.value)} />
+  PromptEditor: ({
+    value,
+    onChange,
+    onSubmit,
+    disabled,
+    ariaLabel,
+  }: {
+    value: string;
+    onChange(v: string): void;
+    onSubmit(): void;
+    disabled: boolean;
+    ariaLabel: string;
+  }) => (
+    <textarea
+      aria-label={ariaLabel}
+      value={value}
+      disabled={disabled}
+      onChange={(e) => onChange(e.target.value)}
+      onKeyDown={(e) => {
+        if (e.key === "Enter") onSubmit();
+      }}
+    />
   ),
 }));
 
@@ -109,11 +129,52 @@ describe("SwarmIntakeView", () => {
       </FeedbackProvider>,
     );
 
+    expect(screen.queryByText(/任务配置|Configure/)).toBeNull();
     fireEvent.click(screen.getByRole("button", { name: "JWT" }));
     fireEvent.click(screen.getByRole("button", { name: /提交确认|Submit answers/i }));
 
     await waitFor(() => {
       expect(onAnswerQuestions).toHaveBeenCalledWith({ auth_mode: "JWT" });
+    });
+  });
+
+  it("submits selected maxConcurrency when creating a new collaboration", async () => {
+    const onCreateTask = vi.fn().mockResolvedValue(undefined);
+
+    render(
+      <FeedbackProvider>
+        <SwarmIntakeView
+          task={null}
+          workspacePath="/demo/project"
+          models={[{ id: "m-1", name: "Claude", baseUrl: "", model: "claude", contextLength: 128000, supportsVision: false }]}
+          skills={[]}
+          mcps={[]}
+          onSelectWorkspace={async () => "/demo/project"}
+          onCreateTask={onCreateTask}
+          onAnswerQuestions={async () => {}}
+          onSteerCoordinator={async () => {}}
+          onConfirmPlan={async () => {}}
+          onStopTask={async () => {}}
+        />
+      </FeedbackProvider>,
+    );
+
+    const concurrencyTrigger = screen.getByRole("button", { name: /最大并行子 Agent 数|Max parallel workers/i });
+    fireEvent.click(concurrencyTrigger);
+    fireEvent.click(screen.getByRole("option", { name: /6/ }));
+
+    const editor = screen.getByRole("textbox");
+    fireEvent.change(editor, { target: { value: "Implement parallel feature" } });
+    fireEvent.keyDown(editor, { key: "Enter" });
+
+    await waitFor(() => {
+      expect(onCreateTask).toHaveBeenCalledWith(
+        expect.objectContaining({
+          goal: "Implement parallel feature",
+          workspacePath: "/demo/project",
+          maxConcurrency: 6,
+        }),
+      );
     });
   });
 

@@ -68,14 +68,17 @@ export function createCapabilityDiscoveryPlugin(catalog: DynamicToolCatalog): To
   };
 }
 
-export function createDynamicMcpPlugin(catalog: DynamicToolCatalog): ToolPlugin {
+export function createDynamicMcpPlugin(
+  catalog: DynamicToolCatalog,
+  allowedServerIds?: ReadonlySet<string>,
+): ToolPlugin {
   return {
     id: "mcp",
     definitions: () => catalog.all(),
     handles: (toolName) => catalog.has(toolName),
     execute: async (call) => ({
       callId: call.callId,
-      result: await executeMcpCapability(call.tool, call.arguments as Record<string, unknown>),
+      result: await executeMcpCapability(call.tool, call.arguments as Record<string, unknown>, allowedServerIds),
     }),
   };
 }

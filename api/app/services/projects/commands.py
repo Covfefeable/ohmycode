@@ -20,11 +20,15 @@ def list_projects(user_id: UUID, device: DeviceContext) -> list[Project]:
     )
 
 
-def create_project(user_id: UUID, device: DeviceContext, payload: dict) -> Project:
-    project_path = str(payload.get("path") or "").strip()[:1024]
-    name = str(payload.get("name") or "").strip()[:255]
-    if not project_path or not name:
-        raise ServiceError("validation_error", 422)
+def ensure_project(
+    user_id: UUID,
+    device: DeviceContext,
+    project_path: str,
+    name: str,
+    *,
+    kind: str = "workspace",
+    reuse_existing: bool = False,
+) -> Project:
     existing = db.session.scalar(
         db.select(Project).where(
             Project.user_id == user_id,
@@ -33,10 +37,11 @@ def create_project(user_id: UUID, device: DeviceContext, payload: dict) -> Proje
         )
     )
     if existing:
-        if existing.kind in {"multi_agent", "swarm"}:
+        if kind == "workspace" and existing.kind in {"multi_agent", "swarm"}:
             existing.kind = "workspace"
             existing.name = name
-            db.session.commit()
+            return existing
+        if reuse_existing:
             return existing
         raise ServiceError("project_exists", 409)
     project = Project(
@@ -45,9 +50,19 @@ def create_project(user_id: UUID, device: DeviceContext, payload: dict) -> Proje
         device_name=device.name,
         name=name,
         path=project_path,
-        kind="workspace",
+        kind=kind,
     )
     db.session.add(project)
+    db.session.flush()
+    return project
+
+
+def create_project(user_id: UUID, device: DeviceContext, payload: dict) -> Project:
+    project_path = str(payload.get("path") or "").strip()[:1024]
+    name = str(payload.get("name") or "").strip()[:255]
+    if not project_path or not name:
+        raise ServiceError("validation_error", 422)
+    project = ensure_project(user_id, device, project_path, name, kind="workspace")
     db.session.commit()
     return project
 

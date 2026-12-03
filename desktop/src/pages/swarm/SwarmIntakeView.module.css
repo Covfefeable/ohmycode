@@ -45,54 +45,7 @@
   white-space: nowrap;
 }
 
-.stepper {
-  display: flex;
-  align-items: center;
-  gap: var(--space-2);
-  flex-shrink: 0;
-}
-
-.stepItem {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  border: 1px solid var(--color-border-subtle);
-  border-radius: var(--radius-md);
-  background: var(--color-surface-1);
-  padding: 4px 10px;
-  color: var(--color-text-dim);
-  font-size: var(--font-xs);
-}
-
-.stepItem.active {
-  border-color: var(--color-accent);
-  background: var(--color-accent-soft);
-  color: var(--color-text);
-  font-weight: 600;
-}
-
-.stepItem.done {
-  border-color: var(--color-border-muted);
-  color: var(--color-accent);
-}
-
-.stepNum {
-  width: 16px;
-  height: 16px;
-  border-radius: var(--radius-sm);
-  background: var(--color-surface-3);
-  display: grid;
-  place-items: center;
-  font-size: 11px;
-  font-weight: 600;
-}
-
-.stepItem.active .stepNum {
-  background: var(--color-accent);
-  color: var(--color-accent-ink);
-}
-
-/* Welcome / Step 1 Configure View */
+/* Welcome / Configure View */
 .configureStage {
   flex: 1;
   min-height: 0;

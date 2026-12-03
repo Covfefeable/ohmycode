@@ -10,11 +10,25 @@ import { browserAddress } from "./browser-address";
 import { BrowserDownloads } from "./BrowserDownloads";
 import styles from "./BrowserPanel.module.css";
 
-export function BrowserPanel({ conversationId, state, active, onClose, standalone = false }: { conversationId: string; state: BrowserState; active: boolean; onClose(): void; standalone?: boolean }) {
+export function BrowserPanel({
+  conversationId,
+  state,
+  active,
+  onClose,
+  standalone = false,
+  embedded = false,
+}: {
+  conversationId: string;
+  state: BrowserState;
+  active: boolean;
+  onClose?(): void;
+  standalone?: boolean;
+  embedded?: boolean;
+}) {
   const { t } = useTranslation();
   const viewport = useRef<HTMLDivElement>(null);
   const panel = useRef<HTMLElement>(null);
-  const resize = useBrowserResize(panel, active && !standalone);
+  const resize = useBrowserResize(panel, active && !standalone && !embedded);
   const [failure, setFailure] = useState<"navigation" | "window" | null>(null);
   const [moving, setMoving] = useState(false);
   const selected = state.tabs.find((tab) => tab.id === state.selectedId);
@@ -34,8 +48,11 @@ export function BrowserPanel({ conversationId, state, active, onClose, standalon
     finally { setMoving(false); }
   }
 
-  return <aside ref={panel} className={`${styles.panel} ${standalone ? styles.standalone : ""}`} aria-label={t("browser.title")} style={{ "--browser-panel-width": resize.width ? `${resize.width}px` : undefined } as CSSProperties}>
-    {!standalone && <div className={styles.resizeHandle} role="separator" tabIndex={0} aria-label={t("browserResize")} aria-orientation="vertical" aria-valuenow={resize.width ? Math.round(resize.width) : undefined} onPointerDown={resize.start} onKeyDown={(event) => {
+  const panelClass = [styles.panel, standalone ? styles.standalone : "", embedded ? styles.embedded : ""].filter(Boolean).join(" ");
+  const panelStyle = !standalone && !embedded && resize.width ? ({ "--browser-panel-width": `${resize.width}px` } as CSSProperties) : undefined;
+
+  return <aside ref={panel} className={panelClass} aria-label={t("browser.title")} style={panelStyle}>
+    {!standalone && !embedded && <div className={styles.resizeHandle} role="separator" tabIndex={0} aria-label={t("browserResize")} aria-orientation="vertical" aria-valuenow={resize.width ? Math.round(resize.width) : undefined} onPointerDown={resize.start} onKeyDown={(event) => {
       if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
       event.preventDefault();
       resize.nudge(event.key === "ArrowLeft" ? 1 : -1);
@@ -44,7 +61,7 @@ export function BrowserPanel({ conversationId, state, active, onClose, standalon
       <div className={styles.heading}><Globe /><span>{t("browser.title")}</span></div>
       <div className={styles.actions}>
         <Tooltip content={t(standalone ? "browser.dock" : "browser.detach")}><IconButton disabled={moving} aria-label={t(standalone ? "browser.dock" : "browser.detach")} onClick={() => void move()}>{standalone ? <PanelRightClose /> : <SquareArrowOutUpRight />}</IconButton></Tooltip>
-        {!standalone && <Tooltip content={t("browser.close")}><IconButton aria-label={t("browser.close")} onClick={onClose}><X /></IconButton></Tooltip>}
+        {!standalone && !embedded && onClose && <Tooltip content={t("browser.close")}><IconButton aria-label={t("browser.close")} onClick={onClose}><X /></IconButton></Tooltip>}
       </div>
     </header>
     <div className={styles.tabs} inert={state.operating}>

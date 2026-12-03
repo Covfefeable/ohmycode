@@ -1,4 +1,4 @@
-import { ipcMain } from "electron";
+import { ipcMain, type WebContents } from "electron";
 import { activeBrowser } from "../browser/browser-service.js";
 import {
   answerSwarmQuestions,
@@ -13,7 +13,7 @@ import {
   rollbackSwarmTask,
   selectSwarmWorkspace,
   sendSwarmWorkerMessage,
-  setSwarmBrowserCloser,
+  setSwarmBrowserHandlers,
   steerSwarmCoordinator,
   stopSwarmAgent,
   stopSwarmTask,
@@ -21,10 +21,40 @@ import {
 } from "../swarm/swarm-scheduler.js";
 import type { CreateSwarmTaskInput } from "../swarm/types.js";
 
+type SubscriptionRef = { count: number; unsub: () => void };
+
 export function registerSwarmIpc(): void {
-  setSwarmBrowserCloser((conversationId) => {
-    try { activeBrowser().closeSession(conversationId); } catch { /* window not created yet */ }
+  const senderSubs = new Map<number, Map<string, SubscriptionRef>>();
+
+  const ensureSenderMap = (sender: WebContents): Map<string, SubscriptionRef> => {
+    let map = senderSubs.get(sender.id);
+    if (!map) {
+      map = new Map();
+      senderSubs.set(sender.id, map);
+      sender.once("destroyed", () => {
+        const current = senderSubs.get(sender.id);
+        senderSubs.delete(sender.id);
+        if (!current) return;
+        for (const ref of current.values()) ref.unsub();
+        current.clear();
+      });
+    }
+    return map;
+  };
+
+  setSwarmBrowserHandlers({
+    openSession: async (conversationId) => {
+      await activeBrowser().command(conversationId, { action: "new", url: "about:blank" });
+    },
+    closeSession: (conversationId) => {
+      try {
+        activeBrowser().closeSession(conversationId);
+      } catch {
+        // Ignore when browser window is not yet created or already closed.
+      }
+    },
   });
+
   ipcMain.handle("swarm:list", () => listSwarmTasks());
   ipcMain.handle("swarm:get", (_e, taskId: string) => getSwarmTask(taskId));
   ipcMain.handle("swarm:create", (_e, input: CreateSwarmTaskInput) => createSwarmTask(input));
@@ -40,11 +70,31 @@ export function registerSwarmIpc(): void {
   ipcMain.handle("swarm:fileDiff", (_e, taskId: string, agentId: string, file: string) => getSwarmAgentFileDiff(taskId, agentId, file));
   ipcMain.handle("swarm:rollback", (_e, taskId: string) => rollbackSwarmTask(taskId));
   ipcMain.handle("swarm:stop", (_e, taskId: string) => stopSwarmTask(taskId));
+
   ipcMain.handle("swarm:subscribe", (event, taskId: string) => {
+    const map = ensureSenderMap(event.sender);
+    const existing = map.get(taskId);
+    if (existing) {
+      existing.count += 1;
+      return;
+    }
+    const channel = `swarm:event:${taskId}`;
     const unsub = subscribeSwarmTask(taskId, (payload) => {
-      if (!event.sender.isDestroyed()) event.sender.send("swarm:event", payload);
+      if (!event.sender.isDestroyed()) {
+        event.sender.send(channel, payload);
+      }
     });
-    event.sender.once("destroyed", unsub);
-    return true;
+    map.set(taskId, { count: 1, unsub });
+  });
+
+  ipcMain.handle("swarm:unsubscribe", (event, taskId: string) => {
+    const map = senderSubs.get(event.sender.id);
+    const existing = map?.get(taskId);
+    if (!existing) return;
+    existing.count -= 1;
+    if (existing.count <= 0) {
+      existing.unsub();
+      map?.delete(taskId);
+    }
   });
 }

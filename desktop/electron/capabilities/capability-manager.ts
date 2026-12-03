@@ -39,11 +39,19 @@ export async function loadCapability(id: string): Promise<unknown> {
   throw new Error("capability_not_found");
 }
 
-export async function executeMcpCapability(tool: string, args: Record<string, unknown>): Promise<unknown> {
+export async function executeMcpCapability(
+  tool: string,
+  args: Record<string, unknown>,
+  allowedServerIds?: ReadonlySet<string>,
+): Promise<unknown> {
   const serverToken = mcpToolServerToken(tool);
   if (!serverToken) throw new Error("invalid_mcp_tool");
   const server = (await listMcpServers()).find((item) => matchesMcpServer(item.id, serverToken) && item.enabled);
-  const original = server?.tools.find((item) => createMcpToolName(server.id, item.name) === tool)?.name;
+  if (!server) throw new Error("mcp_tool_not_found");
+  if (allowedServerIds && !allowedServerIds.has(server.id)) {
+    throw new Error("mcp_capability_not_enabled");
+  }
+  const original = server.tools.find((item) => createMcpToolName(server.id, item.name) === tool)?.name;
   if (!original) throw new Error("mcp_tool_not_found");
   return callMcpTool(server.id, original, args);
 }

@@ -28,6 +28,7 @@ type Props = {
     decisionMode: "user" | "coordinator";
     enabledSkillIds: string[];
     enabledMcpIds: string[];
+    maxConcurrency: number;
   }): Promise<void>;
   onAnswerQuestions(answers: Record<string, unknown>): Promise<void>;
   onSteerCoordinator(message: string): Promise<void>;
@@ -53,6 +54,7 @@ export function SwarmIntakeView({
   const [selectedModelId, setSelectedModelId] = useState("");
   const [reasoningEffort, setReasoningEffort] = useState("");
   const [decisionMode, setDecisionMode] = useState<"user" | "coordinator">("user");
+  const [maxConcurrency, setMaxConcurrency] = useState(4);
   const [skillIds, setSkillIds] = useState<string[]>([]);
   const [mcpIds, setMcpIds] = useState<string[]>([]);
   const [capOpen, setCapOpen] = useState(false);
@@ -115,6 +117,17 @@ export function SwarmIntakeView({
                   { value: "coordinator", label: t("swarm.decisionCoordinator") },
                 ]}
                 onChange={(v) => setDecisionMode(v as "user" | "coordinator")}
+              />
+
+              <Select
+                compact
+                ariaLabel={t("swarm.concurrencyLabel")}
+                value={String(maxConcurrency)}
+                options={[1, 2, 4, 6, 8].map((count) => ({
+                  value: String(count),
+                  label: t("swarm.concurrencyOption", { count }),
+                }))}
+                onChange={(v) => setMaxConcurrency(Number(v))}
               />
 
               {(skills.length > 0 || mcps.length > 0) && (
@@ -187,6 +200,7 @@ export function SwarmIntakeView({
                     decisionMode,
                     enabledSkillIds: skillIds,
                     enabledMcpIds: mcpIds,
+                    maxConcurrency,
                   });
                   return true;
                 } finally {
@@ -210,24 +224,6 @@ export function SwarmIntakeView({
         <div className={styles.titleGroup}>
           <h1>{task.title}</h1>
           <p className={styles.workspaceMeta}>{task.workspacePath}</p>
-        </div>
-        <div className={styles.stepper}>
-          <span className={`${styles.stepItem} ${styles.done}`}>
-            <span className={styles.stepNum}><Check size={11} /></span>
-            <span>{t("swarm.stepConfigure")}</span>
-          </span>
-          <span className={`${styles.stepItem} ${!isPlanReady ? styles.active : styles.done}`}>
-            <span className={styles.stepNum}>{isPlanReady ? <Check size={11} /> : "2"}</span>
-            <span>{t("swarm.stepClarify")}</span>
-          </span>
-          <span className={`${styles.stepItem} ${isPlanReady ? styles.active : ""}`}>
-            <span className={styles.stepNum}>3</span>
-            <span>{t("swarm.stepConfirm")}</span>
-          </span>
-          <span className={styles.stepItem}>
-            <span className={styles.stepNum}>4</span>
-            <span>{t("swarm.stepExecute")}</span>
-          </span>
         </div>
       </header>
 

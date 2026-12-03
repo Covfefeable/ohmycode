@@ -1,4 +1,4 @@
-import { useEffect, useMemo, useState } from "react";
+import { useEffect, useMemo, useRef, useState } from "react";
 import {
   Background,
   BackgroundVariant,
@@ -8,6 +8,9 @@ import {
   Position,
   ReactFlow,
   ReactFlowProvider,
+  useEdgesState,
+  useNodesInitialized,
+  useNodesState,
   useReactFlow,
   type Edge,
   type EdgeProps,
@@ -16,6 +19,7 @@ import {
 } from "@xyflow/react";
 import "@xyflow/react/dist/style.css";
 import dagre from "@dagrejs/dagre";
+import { isTerminalTaskStatus, type SwarmAgentTelemetry } from "@ohmycode/protocol";
 import {
   Activity,
   ArrowUp,
@@ -33,6 +37,7 @@ import {
   Square,
 } from "lucide-react";
 import { useTranslation } from "react-i18next";
+import { useFeedback } from "../../features/feedback";
 import { Button } from "../../shared/ui/button";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog";
 import { IconButton } from "../../shared/ui/icon-button";
@@ -44,15 +49,6 @@ type SwarmTask = Awaited<ReturnType<typeof window.ohmycode.swarm.get>>;
 type SwarmAgent = SwarmTask["agents"][number];
 type SwarmEvent = NonNullable<SwarmTask["events"]>[number];
 
-export type AgentTelemetryState = {
-  activeTool?: string | null;
-  activeTarget?: string | null;
-  reasoningSnippet?: string;
-  recentTools?: string[];
-  usedTokens?: number;
-  startedAt?: string;
-};
-
 export type EdgePulseState = {
   fromAgentId: string;
   toAgentId: string;
@@ -63,9 +59,9 @@ export type EdgePulseState = {
 
 type AgentNodeData = {
   agent: SwarmAgent;
-  telemetry?: AgentTelemetryState;
+  telemetry?: SwarmAgentTelemetry;
   workerProgress?: { done: number; total: number };
-  now: number;
+  entering: boolean;
 };
 
 type FlowEdgeData = {
@@ -73,6 +69,8 @@ type FlowEdgeData = {
   completed: boolean;
   pulse?: EdgePulseState;
 };
+
+const PULSE_TTL_MS = 6000;
 
 function formatDuration(startIso: string, endIso: string | null, now: number): string {
   const start = Date.parse(startIso);
@@ -84,10 +82,29 @@ function formatDuration(startIso: string, endIso: string | null, now: number): s
   return `${min}m ${String(rem).padStart(2, "0")}s`;
 }
 
+function ElapsedTimer({
+  startIso,
+  endIso,
+  active,
+}: {
+  startIso: string;
+  endIso: string | null;
+  active: boolean;
+}) {
+  const [now, setNow] = useState(() => Date.now());
+
+  useEffect(() => {
+    if (!active || endIso) return;
+    const id = window.setInterval(() => setNow(Date.now()), 1000);
+    return () => window.clearInterval(id);
+  }, [active, endIso]);
+
+  return <>{formatDuration(startIso, endIso, now)}</>;
+}
+
 function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
   const { t } = useTranslation();
-  const { agent, telemetry, workerProgress, now } = data;
-  const elapsed = formatDuration(telemetry?.startedAt ?? agent.createdAt, agent.completedAt, now);
+  const { agent, telemetry, workerProgress, entering } = data;
   const statusLabel = agent.isCoordinator && agent.status === "waiting" && workerProgress && workerProgress.total > 0
     ? t("swarm.waitingWorkers", workerProgress)
     : t(`swarm.agent_${agent.status}`);
@@ -96,6 +113,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
     <div
       className={[
         styles.nodeCard,
+        entering ? styles.nodeEntering : "",
         agent.isCoordinator ? styles.coordinator : "",
         styles[agent.status] ?? "",
         selected ? styles.selected : "",
@@ -127,9 +145,9 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
         <p className={styles.thinkingLine}>{agent.summary || agent.prompt}</p>
       )}
 
-      {(telemetry?.recentTools?.length ?? 0) > 0 && (
+      {telemetry && telemetry.recentTools.length > 0 && (
         <div className={styles.toolTrail}>
-          {telemetry!.recentTools!.slice(-3).map((tool, idx) => (
+          {telemetry.recentTools.slice(-3).map((tool, idx) => (
             <span key={`${tool}-${idx}`} className={styles.trailPill}>{tool}</span>
           ))}
         </div>
@@ -149,11 +167,17 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
               {agent.merged ? t("swarm.mergedBadge") : t("swarm.filesChanged", { count: agent.changedFiles.length })}
             </span>
           )}
-          {Boolean(telemetry?.usedTokens) && (
-            <span className={styles.metaBadge}>{Math.round((telemetry!.usedTokens ?? 0) / 100) / 10}k</span>
+          {telemetry && telemetry.usedTokens > 0 && (
+            <span className={styles.metaBadge}>{Math.round(telemetry.usedTokens / 100) / 10}k</span>
           )}
         </div>
-        <span className={styles.timerText}>{elapsed}</span>
+        <span className={styles.timerText}>
+          <ElapsedTimer
+            startIso={telemetry?.startedAt ?? agent.createdAt}
+            endIso={agent.completedAt}
+            active={agent.status === "running" || agent.status === "waiting"}
+          />
+        </span>
       </div>
 
       <Handle type="source" position={Position.Bottom} className={styles.handleDot} />
@@ -222,63 +246,52 @@ function SwarmFlowEdge({
 const NODE_TYPES = { swarmAgent: SwarmAgentNode };
 const EDGE_TYPES = { swarmEdge: SwarmFlowEdge };
 
-function buildGraph(
-  agents: SwarmAgent[],
-  telemetryMap: Record<string, AgentTelemetryState>,
-  pulses: Record<string, EdgePulseState>,
-  now: number,
-): { nodes: Node<AgentNodeData>[]; edges: Edge<FlowEdgeData>[] } {
+type TopologyEntry = { id: string; parentAgentId: string | null; isCoordinator: boolean };
+
+function computeDagrePositions(topologyKey: string): Map<string, { x: number; y: number }> {
+  const map = new Map<string, { x: number; y: number }>();
+  if (!topologyKey) return map;
+
+  const entries: TopologyEntry[] = topologyKey.split("|").map((part) => {
+    const [id, parentRaw, coordRaw] = part.split(":");
+    return {
+      id,
+      parentAgentId: parentRaw || null,
+      isCoordinator: coordRaw === "1",
+    };
+  });
+
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
   g.setGraph({ rankdir: "TB", nodesep: 44, ranksep: 86 });
 
-  const workers = agents.filter((a) => !a.isCoordinator);
-  const doneWorkers = workers.filter((a) => a.status === "completed").length;
-
-  for (const agent of agents) {
-    g.setNode(agent.id, { width: agent.isCoordinator ? 296 : 272, height: 146 });
+  for (const entry of entries) {
+    g.setNode(entry.id, { width: entry.isCoordinator ? 296 : 272, height: 146 });
   }
-
-  const edges: Edge<FlowEdgeData>[] = [];
-  for (const agent of agents) {
-    if (!agent.parentAgentId) continue;
-    g.setEdge(agent.parentAgentId, agent.id);
-    const pulseKey = `${agent.parentAgentId}:${agent.id}`;
-    const pulse = pulses[pulseKey] && now - pulses[pulseKey].at < 6000 ? pulses[pulseKey] : undefined;
-    edges.push({
-      id: `${agent.parentAgentId}->${agent.id}`,
-      source: agent.parentAgentId,
-      target: agent.id,
-      type: "swarmEdge",
-      data: {
-        running: agent.status === "running",
-        completed: agent.status === "completed",
-        pulse,
-      },
-    });
+  for (const entry of entries) {
+    if (entry.parentAgentId) g.setEdge(entry.parentAgentId, entry.id);
   }
-
   dagre.layout(g);
 
-  const nodes: Node<AgentNodeData>[] = agents.map((agent) => {
-    const pos = g.node(agent.id);
-    const halfW = agent.isCoordinator ? 148 : 136;
-    return {
-      id: agent.id,
-      type: "swarmAgent",
-      position: { x: (pos?.x ?? 0) - halfW, y: (pos?.y ?? 0) - 73 },
-      data: {
-        agent,
-        telemetry: telemetryMap[agent.id],
-        workerProgress: agent.isCoordinator ? { done: doneWorkers, total: workers.length } : undefined,
-        now,
-      },
-      draggable: false,
-      connectable: false,
-    };
-  });
+  for (const entry of entries) {
+    const pos = g.node(entry.id);
+    const halfW = entry.isCoordinator ? 148 : 136;
+    map.set(entry.id, { x: (pos?.x ?? 0) - halfW, y: (pos?.y ?? 0) - 73 });
+  }
+  return map;
+}
 
-  return { nodes, edges };
+function workerProgressFor(agents: SwarmAgent[]): { done: number; total: number } {
+  const workers = agents.filter((a) => !a.isCoordinator);
+  return {
+    done: workers.filter((a) => a.status === "completed").length,
+    total: workers.length,
+  };
+}
+
+function activePulseFor(pulses: Record<string, EdgePulseState>, key: string, nowMs: number): EdgePulseState | undefined {
+  const pulse = pulses[key];
+  return pulse && nowMs - pulse.at < PULSE_TTL_MS ? pulse : undefined;
 }
 
 function formatEventText(ev: SwarmEvent, t: ReturnType<typeof useTranslation>["t"]): string {
@@ -289,6 +302,7 @@ function formatEventText(ev: SwarmEvent, t: ReturnType<typeof useTranslation>["t
     case "clarification.answered": return t("swarm.eventAnswered");
     case "plan.proposed": return t("swarm.eventPlanProposed");
     case "task.started": return t("swarm.eventStarted");
+    case "inbox.received": return ev.payload?.source === "user" ? t("swarm.eventSteered") : t("swarm.eventAgentDone", { role: role || "Worker" });
     case "agent.spawned": return t("swarm.eventSpawned", { role });
     case "agent.updated": {
       if (ev.payload?.merged) return t("swarm.eventAgentMerged", { role });
@@ -304,7 +318,7 @@ function formatEventText(ev: SwarmEvent, t: ReturnType<typeof useTranslation>["t
 
 type InnerProps = {
   task: SwarmTask;
-  telemetryMap: Record<string, AgentTelemetryState>;
+  telemetryMap: Record<string, SwarmAgentTelemetry>;
   pulses: Record<string, EdgePulseState>;
   onStopTask(): Promise<void>;
   onRollbackTask(): Promise<void>;
@@ -328,52 +342,199 @@ function SwarmCanvasInner({
   onResolveDecision,
 }: InnerProps) {
   const { t } = useTranslation();
+  const { toast } = useFeedback();
   const reactFlow = useReactFlow();
+  const nodesInitialized = useNodesInitialized();
+
+  const [nodes, setNodes, onNodesChange] = useNodesState<Node<AgentNodeData>>([]);
+  const [edges, setEdges, onEdgesChange] = useEdgesState<Edge<FlowEdgeData>>([]);
   const [selectedId, setSelectedId] = useState<string | null>(null);
-  const [now, setNow] = useState(() => Date.now());
   const [feedCollapsed, setFeedCollapsed] = useState(false);
   const [steerText, setSteerText] = useState("");
+  const [sendingSteer, setSendingSteer] = useState(false);
   const [confirmRollback, setConfirmRollback] = useState(false);
   const [rollingBack, setRollingBack] = useState(false);
   const [decisionChoice, setDecisionChoice] = useState("");
   const [decisionNote, setDecisionNote] = useState("");
 
-  const hasActive = task.status === "running" || task.agents.some((a) => a.status === "running");
+  const seenTaskIdRef = useRef<string>("");
+  const seenAgentIdsRef = useRef<Set<string>>(new Set());
+  const fittedTopologyRef = useRef<string>("");
+  const latestDataRef = useRef({ agents: task.agents, telemetryMap, pulses });
 
   useEffect(() => {
-    if (!hasActive) return;
-    const timer = window.setInterval(() => setNow(Date.now()), 1000);
-    return () => window.clearInterval(timer);
-  }, [hasActive]);
+    latestDataRef.current = { agents: task.agents, telemetryMap, pulses };
+  });
 
+  const topologyKey = task.agents
+    .map((a) => `${a.id}:${a.parentAgentId ?? ""}:${a.isCoordinator ? 1 : 0}`)
+    .join("|");
+
+  const positions = useMemo(() => computeDagrePositions(topologyKey), [topologyKey]);
+
+  // 1. Topology effect: runs dagre placement ONLY when agents are added, removed, or reparented.
   useEffect(() => {
-    const id = window.setTimeout(() => {
-      void reactFlow.fitView({ padding: 0.24, duration: 280 });
-    }, 60);
-    return () => window.clearTimeout(id);
-  }, [task.agents.length, reactFlow]);
+    const { agents, telemetryMap: telMap, pulses: pulseMap } = latestDataRef.current;
+    const isTaskSwitch = seenTaskIdRef.current !== task.id;
+    if (isTaskSwitch) {
+      seenTaskIdRef.current = task.id;
+      seenAgentIdsRef.current = new Set(agents.map((a) => a.id));
+    }
 
-  const { nodes, edges } = useMemo(
-    () => buildGraph(task.agents, telemetryMap, pulses, now),
-    [task.agents, telemetryMap, pulses, now],
-  );
+    const progress = workerProgressFor(agents);
+    setNodes((prev) => {
+      const prevById = new Map(prev.map((n) => [n.id, n]));
+      return agents.map((agent) => {
+        const existing = prevById.get(agent.id);
+        const isNew = !isTaskSwitch && !seenAgentIdsRef.current.has(agent.id);
+        seenAgentIdsRef.current.add(agent.id);
+        return {
+          ...(existing ?? {}),
+          id: agent.id,
+          type: "swarmAgent",
+          position: positions.get(agent.id) ?? { x: 0, y: 0 },
+          data: {
+            agent,
+            telemetry: telMap[agent.id],
+            workerProgress: agent.isCoordinator ? progress : undefined,
+            entering: isNew,
+          },
+          draggable: false,
+          connectable: false,
+        };
+      });
+    });
+
+    const nowMs = Date.now();
+    setEdges(
+      agents
+        .filter((agent) => Boolean(agent.parentAgentId))
+        .map((agent) => {
+          const parentId = agent.parentAgentId!;
+          return {
+            id: `${parentId}->${agent.id}`,
+            source: parentId,
+            target: agent.id,
+            type: "swarmEdge",
+            data: {
+              running: agent.status === "running",
+              completed: agent.status === "completed",
+              pulse: activePulseFor(pulseMap, `${parentId}:${agent.id}`, nowMs),
+            },
+          };
+        }),
+    );
+  }, [task.id, topologyKey, positions, setNodes, setEdges]);
+
+  // 2. Presentation effect: patches node data in place without discarding XYFlow measurements or layout.
+  useEffect(() => {
+    const byId = new Map(task.agents.map((a) => [a.id, a]));
+    const progress = workerProgressFor(task.agents);
+    setNodes((prev) =>
+      prev.map((node) => {
+        const agent = byId.get(node.id);
+        if (!agent) return node;
+        const telemetry = telemetryMap[node.id];
+        const nextProgress = agent.isCoordinator ? progress : undefined;
+        const prevProgress = node.data.workerProgress;
+        if (
+          node.data.agent === agent &&
+          node.data.telemetry === telemetry &&
+          prevProgress?.done === nextProgress?.done &&
+          prevProgress?.total === nextProgress?.total
+        ) {
+          return node;
+        }
+        return {
+          ...node,
+          data: {
+            ...node.data,
+            agent,
+            telemetry,
+            workerProgress: nextProgress,
+          },
+        };
+      }),
+    );
+  }, [task.agents, telemetryMap, setNodes]);
+
+  // 3. Edge state & pulse TTL effect: updates edge status and clears expired pulses cleanly.
+  useEffect(() => {
+    const byId = new Map(task.agents.map((a) => [a.id, a]));
+    const syncEdges = () => {
+      const nowMs = Date.now();
+      setEdges((prev) =>
+        prev.map((edge) => {
+          const child = byId.get(edge.target);
+          if (!child) return edge;
+          const pulse = activePulseFor(pulses, `${edge.source}:${edge.target}`, nowMs);
+          const running = child.status === "running";
+          const completed = child.status === "completed";
+          if (
+            edge.data?.running === running &&
+            edge.data?.completed === completed &&
+            edge.data?.pulse === pulse
+          ) {
+            return edge;
+          }
+          return {
+            ...edge,
+            data: { running, completed, pulse },
+          };
+        }),
+      );
+    };
+
+    syncEdges();
+
+    const nowMs = Date.now();
+    let earliestExpiry = Infinity;
+    for (const pulse of Object.values(pulses)) {
+      const remaining = PULSE_TTL_MS - (nowMs - pulse.at);
+      if (remaining > 0 && remaining < earliestExpiry) earliestExpiry = remaining;
+    }
+    if (!Number.isFinite(earliestExpiry)) return;
+    const timer = window.setTimeout(syncEdges, earliestExpiry + 25);
+    return () => window.clearTimeout(timer);
+  }, [task.agents, pulses, setEdges]);
+
+  // 4. Viewport fit: fits only after XYFlow has measured all nodes for the current topology.
+  useEffect(() => {
+    const fitKey = `${task.id}:${topologyKey}`;
+    if (!nodesInitialized || nodes.length === 0 || fittedTopologyRef.current === fitKey) return;
+    const animate = fittedTopologyRef.current.startsWith(`${task.id}:`);
+    fittedTopologyRef.current = fitKey;
+    void reactFlow.fitView({ padding: 0.24, duration: animate ? 240 : 0 });
+  }, [nodesInitialized, nodes.length, task.id, topologyKey, reactFlow]);
 
   const selectedAgent = task.agents.find((a) => a.id === selectedId) ?? null;
   const runningCount = task.agents.filter((a) => a.status === "running").length;
   const totalFiles = task.agents.reduce((sum, a) => sum + a.changedFiles.length, 0);
-  const totalTokens = Object.values(telemetryMap).reduce((sum, item) => sum + (item.usedTokens ?? 0), 0);
-  const taskEndIso = ["completed", "failed", "cancelled"].includes(task.status) ? task.updatedAt : null;
-  const totalElapsed = formatDuration(task.createdAt, taskEndIso, now);
+  const totalTokens = Object.values(telemetryMap).reduce((sum, item) => sum + item.usedTokens, 0);
+  const isFinished = isTerminalTaskStatus(task.status);
+  const taskEndIso = isFinished ? task.updatedAt : null;
 
   const feedEvents = (task.events ?? []).filter(
-    (ev) => !(ev.eventType === "agent.updated" && (ev.payload?.status === "running" || ev.payload?.status === "waiting" || ev.payload?.status === "idle")),
+    (ev) =>
+      !(
+        ev.eventType === "agent.updated" &&
+        (ev.payload?.status === "running" || ev.payload?.status === "waiting" || ev.payload?.status === "idle")
+      ) && !(ev.eventType === "inbox.received" && ev.payload?.source === "worker"),
   ).slice(-18).reverse();
 
   const submitSteer = async () => {
     const text = steerText.trim();
-    if (!text) return;
+    if (!text || isFinished || sendingSteer) return;
+    setSendingSteer(true);
     setSteerText("");
-    await onSteerCoordinator(text);
+    try {
+      await onSteerCoordinator(text);
+    } catch {
+      setSteerText(text);
+      toast({ type: "error", message: t("swarm.steerFailed") });
+    } finally {
+      setSendingSteer(false);
+    }
   };
 
   return (
@@ -382,13 +543,25 @@ function SwarmCanvasInner({
         <div className={styles.hudBar}>
           <div className={styles.hudPill}>
             <div className={styles.hudTitle}>
-              <span className={`${styles.statusDot} ${styles[task.status === "running" ? "running" : task.status === "waiting_user" ? "waiting" : task.status === "completed" ? "completed" : "failed"]}`} />
+              <span
+                className={`${styles.statusDot} ${
+                  styles[
+                    task.status === "running"
+                      ? "running"
+                      : task.status === "waiting_user"
+                        ? "waiting"
+                        : task.status === "completed"
+                          ? "completed"
+                          : "failed"
+                  ]
+                }`}
+              />
               <span>{task.title}</span>
             </div>
             <span className={styles.hudDivider} />
             <span className={styles.hudMetric}>
               <Clock />
-              {totalElapsed}
+              <ElapsedTimer startIso={task.createdAt} endIso={taskEndIso} active={!isFinished} />
             </span>
             <span className={styles.hudMetric}>
               <Activity />
@@ -420,7 +593,7 @@ function SwarmCanvasInner({
                 {t("swarm.rollbackWorkspace")}
               </Button>
             )}
-            {(task.status === "running" || task.status === "waiting_user") && (
+            {!isFinished && (
               <Button variant="danger" onClick={() => void onStopTask()}>
                 <Square size={13} />
                 {t("swarm.stopTask")}
@@ -432,13 +605,13 @@ function SwarmCanvasInner({
         <ReactFlow
           nodes={nodes}
           edges={edges}
+          onNodesChange={onNodesChange}
+          onEdgesChange={onEdgesChange}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
           nodesDraggable={false}
           nodesConnectable={false}
           elementsSelectable
-          fitView
-          fitViewOptions={{ padding: 0.24 }}
           proOptions={{ hideAttribution: true }}
           onNodeClick={(_ev, node) => setSelectedId(node.id)}
           onPaneClick={() => setSelectedId(null)}
@@ -525,8 +698,9 @@ function SwarmCanvasInner({
           <input
             className={styles.steeringInput}
             value={steerText}
+            disabled={isFinished || sendingSteer}
             onChange={(e) => setSteerText(e.target.value)}
-            placeholder={t("swarm.steerPlaceholder")}
+            placeholder={t(isFinished ? "swarm.steerFinishedPlaceholder" : "swarm.steerPlaceholder")}
             onKeyDown={(e) => {
               if (e.key === "Enter" && !e.nativeEvent.isComposing) {
                 e.preventDefault();
@@ -538,7 +712,7 @@ function SwarmCanvasInner({
             type="button"
             className={styles.sendBtn}
             aria-label={t("swarm.send")}
-            disabled={!steerText.trim()}
+            disabled={isFinished || sendingSteer || !steerText.trim()}
             onClick={() => void submitSteer()}
           >
             <ArrowUp size={15} />
@@ -551,7 +725,6 @@ function SwarmCanvasInner({
           key={selectedAgent.id}
           taskId={task.id}
           agent={selectedAgent}
-          onClose={() => setSelectedId(null)}
           onMerge={onMergeAgent}
           onSendMessage={onSendWorkerMessage}
           onStopAgent={onStopAgent}

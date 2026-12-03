@@ -43,11 +43,13 @@ export async function streamMessage(
     conversationId,
     executionContext,
   );
+  const capabilityScope = executionContext?.capabilityScope;
   const workspaceInstructions = [
     `Host platform: ${process.platform} (${process.arch}).`,
     `Terminal shell: ${shellLaunch("").executable}.`,
     ...(workspaceRoot ? [`Workspace root: ${workspaceRoot}.`] : []),
     "Use commands supported by this shell. Do not assume POSIX syntax or support for &&.",
+    ...(capabilityScope?.skillInstructions ? [capabilityScope.skillInstructions] : []),
   ].join("\n");
   const transport = new ConversationTransport(execution.signal);
   const models = await getModels();
@@ -57,6 +59,9 @@ export async function streamMessage(
   const attachmentPaths = new Set((attachments ?? []).map((item) => item.path));
   await getAndroidState();
   const snapshot = workspaceRoot ? await beginWorkspaceSnapshot(conversationId, turnId, workspaceRoot) : undefined;
+  const initialDynamicDefinitions = capabilityScope
+    ? capabilityScope.preloadedTools
+    : threadDynamicTools.get(conversationId);
   const registry = new DesktopToolRegistry({
     userRequest: content,
     conversationId,
@@ -65,8 +70,10 @@ export async function streamMessage(
     workspaceRoot,
     projectId,
     supportsVision: Boolean(model?.supportsVision),
-    initialDynamicDefinitions: threadDynamicTools.get(conversationId),
-    onDynamicDefinitionsChanged: (definitions) => threadDynamicTools.set(conversationId, definitions),
+    initialDynamicDefinitions,
+    onDynamicDefinitionsChanged: capabilityScope
+      ? undefined
+      : (definitions) => threadDynamicTools.set(conversationId, definitions),
     attachmentPaths,
     onEvent,
   });

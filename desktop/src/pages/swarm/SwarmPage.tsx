@@ -1,4 +1,5 @@
 import { useEffect, useState } from "react";
+import { isIntakeTaskStatus, type SwarmAgentTelemetry } from "@ohmycode/protocol";
 import { Plus, Search, Trash2, X } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFeedback } from "../../features/feedback";
@@ -6,7 +7,7 @@ import { AppShell } from "../../shared/layout/app-shell";
 import { ConfirmDialog } from "../../shared/ui/confirm-dialog";
 import { IconButton } from "../../shared/ui/icon-button";
 import { NavigationRail } from "../../widgets/navigation-rail";
-import { SwarmCanvas, type AgentTelemetryState, type EdgePulseState } from "./SwarmCanvas";
+import { SwarmCanvas, type EdgePulseState } from "./SwarmCanvas";
 import { SwarmIntakeView } from "./SwarmIntakeView";
 import styles from "./SwarmPage.module.css";
 
@@ -23,7 +24,7 @@ export function SwarmPage() {
   const [models, setModels] = useState<ModelConfiguration[]>([]);
   const [skills, setSkills] = useState<{ id: string; name: string }[]>([]);
   const [mcps, setMcps] = useState<{ id: string; name: string }[]>([]);
-  const [telemetryMap, setTelemetryMap] = useState<Record<string, AgentTelemetryState>>({});
+  const [telemetryMap, setTelemetryMap] = useState<Record<string, SwarmAgentTelemetry>>({});
   const [pulses, setPulses] = useState<Record<string, EdgePulseState>>({});
   const [pendingDelete, setPendingDelete] = useState<SwarmTask | null>(null);
 
@@ -50,8 +51,7 @@ export function SwarmPage() {
           setActiveTask(null);
         }
       });
-    void window.ohmycode.swarm.subscribe(selectedId);
-    const off = window.ohmycode.swarm.onEvent((event) => {
+    const off = window.ohmycode.swarm.subscribe(selectedId, (event) => {
       if (event.type === "task.updated" && event.task.id === selectedId) {
         setActiveTask(event.task);
         setTasks((prev) => prev.map((item) => (item.id === event.task.id ? event.task : item)));
@@ -85,6 +85,8 @@ export function SwarmPage() {
   const selectTask = (id: string | null) => {
     if (id) sessionStorage.setItem("ohmycode.activeSwarmTaskId", id);
     else sessionStorage.removeItem("ohmycode.activeSwarmTaskId");
+    setTelemetryMap({});
+    setPulses({});
     setSelectedId(id);
     if (!id) setActiveTask(null);
   };
@@ -93,7 +95,7 @@ export function SwarmPage() {
     ? tasks.filter((item) => item.title.toLowerCase().includes(searchQuery.trim().toLowerCase()))
     : tasks;
 
-  const showCanvas = Boolean(activeTask && !["clarifying", "ready_to_run"].includes(activeTask.status));
+  const showCanvas = Boolean(activeTask && !isIntakeTaskStatus(activeTask.status));
 
   const sidebar = (
     <aside className={styles.sidebar}>
@@ -179,7 +181,11 @@ export function SwarmPage() {
               await window.ohmycode.swarm.steer(activeTask.id, msg);
             }}
             onSendWorkerMessage={async (agentId, msg) => {
-              await window.ohmycode.swarm.sendWorkerMessage(activeTask.id, agentId, msg);
+              const res = await window.ohmycode.swarm.sendWorkerMessage(activeTask.id, agentId, msg);
+              if (!res.sent) {
+                toast({ type: "error", message: t("swarm.workerAlreadyFinished") });
+                throw new Error(res.code);
+              }
             }}
             onStopAgent={async (agentId) => {
               await window.ohmycode.swarm.stopAgent(activeTask.id, agentId);

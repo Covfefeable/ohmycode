@@ -1,5 +1,6 @@
 import { lazy, Suspense, useEffect, useRef, useState, type CSSProperties } from "react";
-import { ArrowUp, Check, FileCode2, GitMerge, Globe, MessageSquare, Square, X } from "lucide-react";
+import { isTerminalAgentStatus } from "@ohmycode/protocol";
+import { ArrowUp, Check, FileCode2, GitMerge, Globe, MessageSquare, Square } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { BrowserPanel } from "../../features/browser-panel/BrowserPanel";
 import { useFeedback } from "../../features/feedback";
@@ -23,13 +24,12 @@ type BrowserState = Awaited<ReturnType<typeof window.ohmycode.browser.state>>;
 type Props = {
   taskId: string;
   agent: SwarmAgent;
-  onClose(): void;
   onMerge(agentId: string): Promise<void>;
   onSendMessage(agentId: string, message: string): Promise<void>;
   onStopAgent(agentId: string): Promise<void>;
 };
 
-export function SwarmInspector({ taskId, agent, onClose, onMerge, onSendMessage, onStopAgent }: Props) {
+export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAgent }: Props) {
   const { t } = useTranslation();
   const { toast } = useFeedback();
   const panelRef = useRef<HTMLElement>(null);
@@ -68,11 +68,17 @@ export function SwarmInspector({ taskId, agent, onClose, onMerge, onSendMessage,
     };
   }, [agent.conversationId, agent.needsBrowser, tab]);
 
+  const isFinished = isTerminalAgentStatus(agent.status);
+
   const submitWorkerMessage = async () => {
     const text = draft.trim();
-    if (!text) return;
+    if (!text || isFinished) return;
     setDraft("");
-    await onSendMessage(agent.id, text);
+    try {
+      await onSendMessage(agent.id, text);
+    } catch {
+      setDraft(text);
+    }
   };
 
   return (
@@ -85,8 +91,15 @@ export function SwarmInspector({ taskId, agent, onClose, onMerge, onSendMessage,
         className={styles.resizeHandle}
         role="separator"
         tabIndex={0}
+        aria-label={t("browserResize")}
         aria-orientation="vertical"
+        aria-valuenow={resize.width ? Math.round(resize.width) : undefined}
         onPointerDown={resize.start}
+        onKeyDown={(event) => {
+          if (event.key !== "ArrowLeft" && event.key !== "ArrowRight") return;
+          event.preventDefault();
+          resize.nudge(event.key === "ArrowLeft" ? 1 : -1);
+        }}
       />
 
       <header className={styles.header}>
@@ -96,18 +109,15 @@ export function SwarmInspector({ taskId, agent, onClose, onMerge, onSendMessage,
             {t(`swarm.agent_${agent.status}`)}
           </span>
         </div>
-        <div className={styles.headerActions}>
-          {!agent.isCoordinator && agent.status === "running" && (
+        {!agent.isCoordinator && agent.status === "running" && (
+          <div className={styles.headerActions}>
             <Tooltip content={t("swarm.stopAgent")}>
               <IconButton tone="danger" aria-label={t("swarm.stopAgent")} onClick={() => void onStopAgent(agent.id)}>
                 <Square size={13} />
               </IconButton>
             </Tooltip>
-          )}
-          <IconButton aria-label={t("common.close")} onClick={onClose}>
-            <X size={15} />
-          </IconButton>
-        </div>
+          </div>
+        )}
       </header>
 
       <div className={styles.tabs} role="tablist">
@@ -169,7 +179,7 @@ export function SwarmInspector({ taskId, agent, onClose, onMerge, onSendMessage,
               />
             )}
           </div>
-          {!agent.isCoordinator && (
+          {!agent.isCoordinator && !isFinished && (
             <div className={styles.workerComposer}>
               <input
                 className={styles.workerInput}
@@ -257,7 +267,7 @@ export function SwarmInspector({ taskId, agent, onClose, onMerge, onSendMessage,
             conversationId={agent.conversationId}
             state={browserState}
             active
-            onClose={() => setTab("stream")}
+            embedded
           />
         </div>
       )}

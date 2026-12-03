@@ -129,35 +129,37 @@ export class SwarmWorkspaceManager {
     }
   }
 
+  private async captureTreeUnlocked(root: string, targetDir: string): Promise<string> {
+    await this.ensureRepo(root);
+    const files = await this.listWorkspaceFiles(targetDir);
+    if (files.length > MAX_FILES) throw new Error("swarm_file_limit");
+    const rows: string[] = [];
+    let total = 0;
+    for (const rel of files) {
+      if (isExcludedPath(rel)) continue;
+      const abs = path.join(targetDir, rel);
+      let info;
+      try { info = await lstat(abs); }
+      catch { continue; }
+      if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_FILE_BYTES) continue;
+      total += info.size;
+      if (total > MAX_TOTAL_BYTES) throw new Error("swarm_size_limit");
+      const bytes = await readFile(abs);
+      const mode = process.platform !== "win32" && (info.mode & 0o111) ? "100755" : "100644";
+      rows.push(`${mode} ${await this.writeBlob(root, bytes)}\t${rel}\0`);
+    }
+    await this.git(root, ["read-tree", "--empty"]);
+    if (rows.length) {
+      await this.git(root, ["update-index", "-z", "--index-info"], { input: Buffer.from(rows.join("")) });
+    }
+    const { stdout } = await this.git(root, ["write-tree"]);
+    return stdout.toString("utf8").trim();
+  }
+
   async captureTree(workspaceDir: string, repoRootInput?: string): Promise<string> {
     const root = await realpath(repoRootInput ?? workspaceDir);
     const targetDir = await realpath(workspaceDir);
-    return this.serial(root, async () => {
-      await this.ensureRepo(root);
-      const files = await this.listWorkspaceFiles(targetDir);
-      if (files.length > MAX_FILES) throw new Error("swarm_file_limit");
-      const rows: string[] = [];
-      let total = 0;
-      for (const rel of files) {
-        if (isExcludedPath(rel)) continue;
-        const abs = path.join(targetDir, rel);
-        let info;
-        try { info = await lstat(abs); }
-        catch { continue; }
-        if (!info.isFile() || info.isSymbolicLink() || info.size > MAX_FILE_BYTES) continue;
-        total += info.size;
-        if (total > MAX_TOTAL_BYTES) throw new Error("swarm_size_limit");
-        const bytes = await readFile(abs);
-        const mode = process.platform !== "win32" && (info.mode & 0o111) ? "100755" : "100644";
-        rows.push(`${mode} ${await this.writeBlob(root, bytes)}\t${rel}\0`);
-      }
-      await this.git(root, ["read-tree", "--empty"]);
-      if (rows.length) {
-        await this.git(root, ["update-index", "-z", "--index-info"], { input: Buffer.from(rows.join("")) });
-      }
-      const { stdout } = await this.git(root, ["write-tree"]);
-      return stdout.toString("utf8").trim();
-    });
+    return this.serial(root, () => this.captureTreeUnlocked(root, targetDir));
   }
 
   private async treeEntries(repoRoot: string, tree: string): Promise<Map<string, TreeEntry>> {
@@ -247,8 +249,8 @@ export class SwarmWorkspaceManager {
 
   async mergeToMain(repoRootInput: string, baseTree: string, afterTree: string): Promise<SwarmMergeResult> {
     const root = await realpath(repoRootInput);
-    const currentMainTree = await this.captureTree(root, root);
     return this.serial(root, async () => {
+      const currentMainTree = await this.captureTreeUnlocked(root, root);
       const { stdout, code } = await this.git(
         root,
         ["merge-tree", "--write-tree", "--name-only", `--merge-base=${baseTree}`, currentMainTree, afterTree],
@@ -267,7 +269,9 @@ export class SwarmWorkspaceManager {
 
   async rollbackToTree(repoRootInput: string, targetTree: string): Promise<SwarmFileChange[]> {
     const root = await realpath(repoRootInput);
-    const currentMainTree = await this.captureTree(root, root);
-    return this.serial(root, () => this.applyTreeDelta(root, currentMainTree, targetTree));
+    return this.serial(root, async () => {
+      const currentMainTree = await this.captureTreeUnlocked(root, root);
+      return this.applyTreeDelta(root, currentMainTree, targetTree);
+    });
   }
 }

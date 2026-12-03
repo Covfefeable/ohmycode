@@ -61,14 +61,13 @@ export interface DesktopBridge {
       steer(taskId: string, message: string): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
       resolveDecision(taskId: string, resolution: Record<string, unknown>): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
       confirm(taskId: string): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
-      sendWorkerMessage(taskId: string, agentId: string, message: string): Promise<void>;
+      sendWorkerMessage(taskId: string, agentId: string, message: string): Promise<import("../electron/swarm/types.js").SendWorkerMessageResult>;
       stopAgent(taskId: string, agentId: string): Promise<import("../electron/swarm/types.js").SwarmAgentRecord | null>;
       merge(taskId: string, agentId: string): Promise<{ merged: boolean; conflicts?: string[] }>;
       fileDiff(taskId: string, agentId: string, file: string): Promise<{ path: string; original: string; modified: string }>;
       rollback(taskId: string): Promise<unknown>;
       stop(taskId: string): Promise<import("../electron/swarm/types.js").SwarmTaskRecord>;
-      subscribe(taskId: string): Promise<boolean>;
-      onEvent(callback: (event: import("../electron/swarm/types.js").SwarmStreamEvent) => void): () => void;
+      subscribe(taskId: string, callback: (event: import("../electron/swarm/types.js").SwarmStreamEvent) => void): () => void;
     };
     conversations: {
       approvalState(conversationId: string): Promise<{ mode: Domain.ApprovalMode; requests: Domain.OperationApproval[] }>;

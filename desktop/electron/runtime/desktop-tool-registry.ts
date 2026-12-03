@@ -78,7 +78,9 @@ export class DesktopToolRegistry implements ToolExecutor {
 
   constructor(private readonly options: RegistryOptions) {
     this.registry.register(createTaskPlanPlugin());
-    this.registry.register(createBrowserPlugin(activeBrowser(), options.conversationId, options.supportsVision, options.execution.signal));
+    if (options.executionContext?.needsBrowser ?? true) {
+      this.registry.register(createBrowserPlugin(activeBrowser(), options.conversationId, options.supportsVision, options.execution.signal));
+    }
     this.registry.register(createAndroidPlugin(androidHost(), options.conversationId, options.supportsVision, options.execution.signal));
     if (options.executionContext?.swarm) {
       const { taskId, phase, decisionMode } = options.executionContext.swarm;
@@ -87,16 +89,21 @@ export class DesktopToolRegistry implements ToolExecutor {
     if (options.supportsVision) {
       this.registry.register(createImagePlugin(options));
     }
+    const capabilityScope = options.executionContext?.capabilityScope;
     const dynamicTools = new DynamicToolCatalog(
       options.initialDynamicDefinitions ?? [],
       (name) => this.registry.definitions().some((definition) => definition.name === name),
       options.onDynamicDefinitionsChanged,
     );
-    this.registry.register(createCapabilityDiscoveryPlugin(dynamicTools));
+    if (!capabilityScope) {
+      this.registry.register(createCapabilityDiscoveryPlugin(dynamicTools));
+    }
     this.registry.register(createToolResultPlugin());
     this.registry.register(createFilePlugin(options));
     this.registry.register(createTerminalPlugin(options));
-    this.registry.register(createDynamicMcpPlugin(dynamicTools));
+    this.registry.register(
+      createDynamicMcpPlugin(dynamicTools, capabilityScope ? new Set(capabilityScope.enabledMcpIds) : undefined),
+    );
   }
 
   definitions(): ProviderToolDefinition[] {

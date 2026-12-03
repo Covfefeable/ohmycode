@@ -105,11 +105,15 @@ const bridge: DesktopBridge = {
     fileDiff: (taskId, agentId, file) => invokeDesktop("swarm:fileDiff", taskId, agentId, file),
     rollback: (taskId) => invokeDesktop("swarm:rollback", taskId),
     stop: (taskId) => invokeDesktop("swarm:stop", taskId),
-    subscribe: (taskId) => invokeDesktop("swarm:subscribe", taskId),
-    onEvent: (callback) => {
+    subscribe: (taskId, callback) => {
+      const channel = `swarm:event:${taskId}`;
       const listener = (_event: IpcRendererEvent, payload: Parameters<typeof callback>[0]) => callback(payload);
-      ipcRenderer.on("swarm:event", listener);
-      return () => ipcRenderer.removeListener("swarm:event", listener);
+      ipcRenderer.on(channel, listener);
+      void invokeDesktop("swarm:subscribe", taskId);
+      return () => {
+        ipcRenderer.removeListener(channel, listener);
+        void invokeDesktop("swarm:unsubscribe", taskId);
+      };
     },
   },
   conversations: {

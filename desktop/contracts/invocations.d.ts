@@ -17,7 +17,8 @@ export interface DesktopInvocations {
   "swarm:fileDiff": DesktopBridge["swarm"]["fileDiff"];
   "swarm:rollback": DesktopBridge["swarm"]["rollback"];
   "swarm:stop": DesktopBridge["swarm"]["stop"];
-  "swarm:subscribe": DesktopBridge["swarm"]["subscribe"];
+  "swarm:subscribe": (taskId: string) => Promise<void>;
+  "swarm:unsubscribe": (taskId: string) => Promise<void>;
   "conversations:approval-state": DesktopBridge["conversations"]["approvalState"];
   "conversations:approval-mode": DesktopBridge["conversations"]["setApprovalMode"];
   "conversations:approval-reply": DesktopBridge["conversations"]["replyApproval"];

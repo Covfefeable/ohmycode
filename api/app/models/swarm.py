@@ -49,6 +49,7 @@ class SwarmTask(db.Model):
     plan_json: Mapped[dict | None] = mapped_column(JSON, nullable=True)
     pending_questions: Mapped[list[dict] | None] = mapped_column(JSON, nullable=True)
     pending_decision: Mapped[dict | None] = mapped_column(JSON, nullable=True)
+    event_seq: Mapped[int] = mapped_column(Integer, default=0)
     base_tree: Mapped[str] = mapped_column(String(64), default="")
     summary: Mapped[str | None] = mapped_column(Text, nullable=True)
     error_code: Mapped[str | None] = mapped_column(String(500), nullable=True)
