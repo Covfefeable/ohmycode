@@ -5,18 +5,21 @@
 让 Agent 写代码、操作浏览器，也能连接你的 Android 设备。
 
 OhMyCode 是一个桌面优先的开源 Agent 工作空间，支持自选 OpenAI-compatible 模型、
-本地工具和主持人调度的多 Agent 群聊。桌面端支持 Windows 和 macOS。
+本地工具和主控调度的并行多 Agent 协作。桌面端支持 Windows 和 macOS。
 
 [下载客户端](https://github.com/Covfefeable/ohmycode/releases/latest) · [本地开发](#开发环境) · [架构说明](docs/architecture.md)
 
-![OhMyCode 深色模式：Agent 对话、语音聊天与 Android 设备画面](docs/images/android-use.png)
+![OhMyCode 浅色界面：并行多 Agent 协作画布](docs/images/multi-agent-chat.png)
 
 ## 核心能力
 
-- **代码与终端**：文件读取、严格补丁编辑、搜索、持久 PTY 终端，支持流式 Markdown、任务清单和上下文压缩。
+- **代码与终端**：Ripgrep 搜索、有界文件读取、严格补丁编辑和持久 PTY 终端，支持流式 Markdown、任务清单和上下文压缩。
 - **浏览器操作**：内置 Chromium，支持页面快照、点击输入、脚本执行、截图及网络诊断；面板可拉伸或切换独立窗口。
 - **Android 操控**：通过 ADB 连接真机或外部模拟器，也可按需安装内置模拟器。支持实时投屏、节点定位、中文输入和条件等待；设备按会话独占，每轮结束 3 分钟后自动释放，期间同一会话继续使用可复用连接。
-- **多 Agent 协作**：配置主持人与成员的模型、职责和提示词，以可复用团队开展群聊协作，查看各成员的执行活动。
+- **并行 Agent 协作**：主控先澄清目标、提出方案，确认后派发子 Agent 到隔离工作区；画布展示依赖关系、状态和最近活动，抽屉查看对话、文件变更与浏览器。
+- **引导与决策**：用户可向运行中的主控补充要求，主控与子 Agent 可交换中途消息，在下一次模型请求前注入，不中断当前工具；关键分歧可交由用户决策。
+- **审批与恢复**：普通会话支持“始终需要批准 / 帮我批准 / 无需批准”；文件快照按轮次组织，可预览差异、选择性恢复或恢复整轮，恢复前检查后续修改。
+- **模型与思考强度**：为模型配置可用档位和参数 key，在会话、协作主控和背景任务中选择；未启用时不发送思考强度参数。
 - **语音与扩展**：实时语音输入、自动朗读、聊天模式与自定义音色，以及 MCP 接入、Skill 安装和同步。
 
 ### 在浏览器中执行任务
@@ -25,37 +28,43 @@ OhMyCode 是一个桌面优先的开源 Agent 工作空间，支持自选 OpenAI
 
 ![Agent 在内置浏览器中操作页面](docs/images/browser-use.png)
 
-### 让团队在群聊中协作
+### 在画布中协调并行任务
 
-主持人负责调度与结束协作，同一时间由一个 Agent 执行，成员共享群聊记录并复用单 Agent 的运行时。
+主控按任务需要派发并行子 Agent，子 Agent 在独立工作区执行并回报结果。完成的文件变更可合并到主工作区，后续批次基于已合并的状态继续工作。
 
-![Multi-Agent 群聊](docs/images/multi-agent-chat.png)
+![并行协作画布与子 Agent 节点](docs/images/multi-agent-chat.png)
 
 <details>
-<summary>更多界面：工作空间、成员配置、运行详情与设置</summary>
+<summary>更多界面：工作空间、协作配置、运行详情、Android 与设置</summary>
 
 ### 工作空间
 
 ![OhMyCode 工作空间与 Agent 对话](docs/images/workspace-chat.png)
 
-### 成员配置
+### 协作配置
 
-![Multi-Agent 成员与提示词配置](docs/images/multi-agent-config.png)
+输入目标、选择工作目录、主控模型、思考强度、并行上限和决策方式。
+
+![并行协作任务入口](docs/images/multi-agent-config.png)
 
 ### 运行详情
 
-查看耗时、Token 用量、思考过程以及文件和工具活动。
+点开节点查看对话和工具活动，切换文件变更或该 Agent 的浏览器；画布节点保留最近两条活动摘要。
 
 ![Agent Run 运行详情](docs/images/multi-agent-run-detail.png)
 
+### Android 操控
+
+![Agent 对话与 Android 实时投屏](docs/images/android-use.png)
+
 ### 个人设置
 
-![个人信息与 Token 使用记录](docs/images/settings-profile.png)
+![个人设置，账户与使用记录已遮挡](docs/images/settings-profile.png)
 
 </details>
 
 仓库同时包含 Expo 移动端、独立 Flask API 与生产 Compose。Android 镜像兼容性、
-桌面分发签名和高风险操作审批等边界见 [架构文档](docs/architecture.md) 与 [待办清单](docs/issues.md)。
+桌面分发签名等边界见 [架构文档](docs/architecture.md) 与 [待办清单](docs/issues.md)；操作批准和恢复范围见 [操作批准](docs/operation-approval.md) 与 [文件快照](docs/workspace-snapshots.md)。
 
 ## 技术栈
 
@@ -221,9 +230,15 @@ SQLite 再发布；Electron 进程重启后，未结束的 Turn 会恢复为明�
 
 ## Multi-Agent
 
-Multi-Agent 使用可复用的协作配置和主持人调度的群聊模型。每次只有一个 Agent 执行，
-主持人负责选择下一位成员和结束协作。各成员仍然复用相同的 Agent Runtime、Turn、工具、
-上下文和事件时间线，不维护第二套执行框架。
+Multi-Agent 采用主控与并行子 Agent 的协作方式，复用普通会话的 Agent Runtime、Turn、工具与事件时间线。
+
+1. 输入目标和工作目录，主控澄清必要信息并提出方案，由用户确认执行。
+2. 主控按并行上限派发子任务；各子 Agent 使用独立工作区，可按需使用独立浏览器标签页。
+3. 用户引导、主控补充指令和子 Agent 中途回报在下一次模型请求前注入，正在执行的工具继续运行；空闲的主控收到消息后唤醒。
+4. 主控通过 `list_agents` 查看耗时、Item 数、工具调用数和当前活动；Item 数不等于模型请求轮数。
+5. 子 Agent 完成后回传结果，主控审阅并合并文件变更；有冲突或关键分歧时按决策模式处理，验收后结束任务。
+
+协作模式固定直接允许工具操作，不会弹出人工审批；隔离工作区也不等于操作系统沙箱。普通会话的三种批准模式见 [操作批准](docs/operation-approval.md)。
 
 ## 开发环境
 
@@ -410,8 +425,8 @@ GitHub Actions 自带的 `GITHUB_TOKEN`，分别构建 Windows x64、macOS arm64
 生成 SHA-256 校验文件并发布到当前仓库的 GitHub Releases：
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 Tag 与客户端版本不一致时，Release workflow 会立即失败，不会发布错误版本。

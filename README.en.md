@@ -5,18 +5,21 @@
 Let agents write code, operate a browser, and connect to your Android device.
 
 OhMyCode is an open-source, desktop-first agent workspace with your choice of OpenAI-compatible
-models, local tools, and host-orchestrated multi-agent group chats. The desktop app runs on Windows and macOS.
+models, local tools, and coordinator-led parallel agents. The desktop app runs on Windows and macOS.
 
 [Download](https://github.com/Covfefeable/ohmycode/releases/latest) · [Development](#development-environment) · [Architecture](docs/architecture.md)
 
-![OhMyCode dark mode: agent conversation, voice chat, and an Android device side by side](docs/images/android-use.png)
+![OhMyCode light theme: parallel multi-agent canvas](docs/images/multi-agent-chat.png)
 
 ## Highlights
 
-- **Code and terminals**: file reading, strict patch editing, search, persistent PTY terminals, streaming Markdown, task plans, and context compaction.
+- **Code and terminals**: Ripgrep search, bounded file reads, strict patch editing, persistent PTY terminals, streaming Markdown, task plans, and context compaction.
 - **Browser automation**: built-in Chromium with page snapshots, clicks, typing, script execution, screenshots, and network diagnostics; resize the panel or detach it into a separate window.
 - **Android control**: connect a physical device or external emulator through ADB, or install the built-in emulator on demand. Live video, node targeting, Unicode input, and condition waits are supported; device ownership is exclusive to a conversation and released 3 minutes after a turn ends, unless the same conversation starts another turn.
-- **Multi-agent collaboration**: configure host and member models, responsibilities, and prompts in reusable teams, with group chat and per-agent activity views.
+- **Parallel agents**: clarify the goal and approve a plan before a coordinator dispatches workers into isolated workspaces. The canvas shows relationships, status, and recent activity; the inspector provides conversations, file changes, and the agent's browser.
+- **Guidance and decisions**: send instructions to a running coordinator or exchange intermediate worker messages. Inputs arrive before the next model request without cancelling active tools; consequential disagreements can be referred to the user.
+- **Approval and recovery**: ordinary conversations offer Always approve manually, Approve for me, and No approval modes. Turn-based file snapshots support diff previews, selective restore, and whole-turn restore with checks for subsequent edits.
+- **Models and reasoning effort**: configure level names and parameter keys per model, then select effort for conversations, coordinators, and background tasks. Disabled configurations send no reasoning-effort parameter.
 - **Voice and extensions**: streaming speech input, automatic read-aloud, voice chat, custom voices, MCP connections, and Skill installation and synchronization.
 
 ### Work in the browser
@@ -25,38 +28,44 @@ Keep the page beside the conversation, follow the agent's actions, or interact w
 
 ![Agent operating a page in the built-in browser](docs/images/browser-use.png)
 
-### Collaborate in a group chat
+### Coordinate parallel tasks on a canvas
 
-The host schedules members and ends the collaboration. One agent runs at a time, with shared chat history and the same runtime used by ordinary conversations.
+The coordinator dispatches workers into separate workspaces and reviews their results. Completed changes can be merged into the main workspace; later batches inherit the merged state.
 
-![Multi-Agent group chat](docs/images/multi-agent-chat.png)
+![Parallel collaboration canvas and worker nodes](docs/images/multi-agent-chat.png)
 
 <details>
-<summary>More screenshots: workspace, team configuration, run details, and settings</summary>
+<summary>More screenshots: workspace, task setup, run details, Android, and settings</summary>
 
 ### Workspace
 
 ![OhMyCode workspace and agent conversation](docs/images/workspace-chat.png)
 
-### Team configuration
+### Collaboration setup
 
-![Multi-Agent member and prompt configuration](docs/images/multi-agent-config.png)
+Choose the goal, workspace, coordinator model and reasoning effort, concurrency limit, and decision mode.
+
+![Parallel collaboration setup](docs/images/multi-agent-config.png)
 
 ### Run details
 
-Inspect duration, token usage, reasoning, file operations, and tool activity.
+Open a node to inspect its conversation and tool activity, file changes, or browser. Canvas nodes retain the latest two activity summaries.
 
 ![Agent Run details](docs/images/multi-agent-run-detail.png)
 
+### Android control
+
+![Agent conversation with live Android video](docs/images/android-use.png)
+
 ### Personal settings
 
-![Profile and token usage history](docs/images/settings-profile.png)
+![Personal settings with account and usage information redacted](docs/images/settings-profile.png)
 
 </details>
 
 The repository also includes an Expo mobile app, a standalone Flask API, and production Compose.
 See the [architecture](docs/architecture.md) and [backlog](docs/issues.md) for boundaries such as Android
-image compatibility, desktop signing, and approval for high-risk operations.
+image compatibility and desktop signing. See [operation approval](docs/operation-approval.md) and [workspace snapshots](docs/workspace-snapshots.md) for approval behavior and restore coverage.
 
 ## Technology Stack
 
@@ -227,10 +236,15 @@ stream, stops terminals started by that Turn, asks Flask to persist partial outp
 
 ## Multi-Agent
 
-Multi-Agent uses reusable collaboration configurations and a host-orchestrated group-chat model.
-Only one Agent executes at a time. The host selects the next member and decides when collaboration
-is complete. Every member reuses the same Agent Runtime, Turn, tools, context, and event timeline,
-instead of maintaining a second execution framework.
+Multi-Agent uses a coordinator and parallel workers, sharing the Agent Runtime, Turn, tools, and event timeline used by ordinary conversations.
+
+1. Submit a goal and workspace. The coordinator clarifies missing information and proposes a plan for user confirmation.
+2. Dispatch workers up to the concurrency limit, each with an isolated workspace and an optional independent browser tab.
+3. User guidance, coordinator instructions, and intermediate worker reports arrive before the next model request without interrupting active tools. Messages wake an idle coordinator.
+4. Use `list_agents` to inspect elapsed time, Item counts, tool-call counts, and current activity. Item counts are not model-request counts.
+5. Review worker results and merge completed changes. Resolve conflicts and consequential disagreements according to the selected decision mode, then finish after acceptance.
+
+Collaboration automatically allows tool operations without manual approval. An isolated workspace is not an operating-system sandbox. See [operation approval](docs/operation-approval.md) for the three modes used by ordinary conversations.
 
 ## Development Environment
 
@@ -423,8 +437,8 @@ the GitHub Actions `GITHUB_TOKEN` to build Windows x64, macOS arm64 and macOS x6
 checksums, and publish them to GitHub Releases:
 
 ```bash
-git tag v1.0.2
-git push origin v1.0.2
+git tag v1.2.1
+git push origin v1.2.1
 ```
 
 The workflow fails immediately when the tag and client version differ.
