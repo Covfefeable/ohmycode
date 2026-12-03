@@ -36,6 +36,7 @@ export type SwarmAgentRecord = {
   id: string;
   taskId: string;
   parentAgentId: string | null;
+  spawnBatchId?: string;
   conversationId: string | null;
   role: string;
   prompt: string;

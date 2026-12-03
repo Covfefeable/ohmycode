@@ -10,6 +10,7 @@ export type ToolRequestEvent = {
   tool: string;
   arguments: unknown;
   taskId?: string;
+  batchId?: string;
   rejection?: { error: string; message: string };
 };
 

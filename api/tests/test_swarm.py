@@ -129,6 +129,7 @@ def test_swarm_full_lifecycle_and_guards():
             json={
                 "role": "Backend Engineer",
                 "prompt": "Implement /api/login",
+                "batchId": "turn-1:tool-batch-1",
                 "parentAgentId": coordinator_id,
                 "needsBrowser": True,
             },
@@ -136,6 +137,10 @@ def test_swarm_full_lifecycle_and_guards():
         )
         assert worker.status_code == 201
         worker_data = worker.get_json()
+        assert worker_data["spawnBatchId"] == "turn-1:tool-batch-1"
+        reloaded = client.get(f"/api/swarm/tasks/{task_id}", headers=headers).get_json()
+        reloaded_worker = next(a for a in reloaded["agents"] if a["id"] == worker_data["id"])
+        assert reloaded_worker["spawnBatchId"] == "turn-1:tool-batch-1"
 
         # Second concurrent worker exceeds maxConcurrency=1 -> 409 concurrency_limit_reached
         over_limit = client.post(

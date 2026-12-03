@@ -4,11 +4,12 @@ import { app, dialog } from "electron";
 import { ApiError } from "../api/api-client.js";
 import { apiRequest } from "../api/api-client.js";
 import { SwarmWorkspaceManager } from "../files/swarm-workspace.js";
-import { activeThreadTurn, interruptTurn, startTurn, waitForTurn } from "../runtime/desktop-runtime-host.js";
+import { activeThreadTurn, interruptTurn, startTurn, waitForTurn, waitForTurnReady } from "../runtime/desktop-runtime-host.js";
 import type { CapabilityScope } from "../runtime/types.js";
 import { resolveSwarmCapabilityScope } from "./capability-scope.js";
 import { CoordinatorMailbox, type CoordinatorPhase } from "./coordinator-mailbox.js";
 import { orphanedAgents } from "./recovery-policy.js";
+import { TurnGuidance } from "./turn-guidance.js";
 import {
   callTask,
   emitAgentPatch,
@@ -44,6 +45,9 @@ type ActiveTask = {
   workspacePath: string;
   turns: Map<string, ActiveTurn>;
   workerJobs: Map<string, AbortController>;
+  workerReady: Map<string, Promise<void>>;
+  workerDone: Map<string, Promise<void>>;
+  coordinatorPhase: CoordinatorPhase | null;
   mailbox: CoordinatorMailbox;
   cancelled: boolean;
   capabilitiesPromise: Promise<CapabilityScope> | null;
@@ -56,6 +60,17 @@ type BrowserHooks = {
 
 const activeTasks = new Map<string, ActiveTask>();
 const recoveringTasks = new Set<string>();
+const workerDeliveries = new Map<string, Promise<SendWorkerMessageResult>>();
+const guidance = new TurnGuidance({
+  active: activeThreadTurn,
+  ready: waitForTurnReady,
+  post: (turnId, inputId, content) => apiRequest<void>(`/api/agent-runs/${turnId}/inputs/${inputId}`, {
+    method: "POST", body: JSON.stringify({ content, attachments: [] }),
+  }),
+  status: async (turnId, inputId) => (await apiRequest<{ status: "waiting" | "received" | "not_received" }>(`/api/agent-runs/${turnId}/inputs/${inputId}`)).status,
+  wait: async (turnId) => { await waitForTurn(turnId)?.catch(() => undefined); },
+  isFinishedError: (error) => error instanceof ApiError && error.code === "turn_finished",
+});
 let workspaceManager: SwarmWorkspaceManager | null = null;
 let browserHooks: BrowserHooks | null = null;
 
@@ -114,12 +129,14 @@ async function syncCoordinatorIdleStatus(state: ActiveTask, coordinatorId: strin
   if (state.cancelled) return;
   const latest = await getSwarmTask(state.taskId).catch(() => null);
   if (!latest || isTerminalTaskStatus(latest.status)) return;
+  const coordinator = latest.agents.find((agent) => agent.id === coordinatorId);
+  if (coordinator?.conversationId && activeThreadTurn(coordinator.conversationId)) return;
   const hasRunningWorkers = latest.agents.some((a) => !a.isCoordinator && a.status === "running");
   const nextStatus = latest.status === "running" && hasRunningWorkers ? "waiting" : "idle";
   await emitAgentPatch(state.taskId, coordinatorId, { status: nextStatus });
 }
 
-async function executeCoordinatorTurn(state: ActiveTask, prompt: string, phase: CoordinatorPhase): Promise<void> {
+async function executeCoordinatorTurn(state: ActiveTask, prompt: string, phase: CoordinatorPhase, inputId: string): Promise<void> {
   const task = await getSwarmTask(state.taskId);
   if (state.cancelled || isTerminalTaskStatus(task.status)) {
     state.mailbox.close();
@@ -129,13 +146,17 @@ async function executeCoordinatorTurn(state: ActiveTask, prompt: string, phase: 
   if (!coordinator?.conversationId) return;
 
   const inFlightTurn = activeThreadTurn(coordinator.conversationId);
-  if (inFlightTurn) {
+  if (inFlightTurn && state.coordinatorPhase !== null && state.coordinatorPhase !== phase) {
     await waitForTurn(inFlightTurn)?.catch(() => undefined);
+  } else if (await guidance.inject(coordinator.conversationId, inputId, prompt)) {
+    return;
   }
   if (state.cancelled) return;
 
   const capabilityScope = await getTaskCapabilities(state, task);
   await emitAgentPatch(task.id, coordinator.id, { status: "running" });
+  if (state.cancelled) return;
+  state.coordinatorPhase = phase;
 
   const { turnId } = startTurn({
     threadId: coordinator.conversationId,
@@ -152,19 +173,19 @@ async function executeCoordinatorTurn(state: ActiveTask, prompt: string, phase: 
     },
   });
 
-  try {
-    await runTrackedTurn(state, coordinator.id, coordinator.conversationId, turnId);
-  } finally {
-    await syncCoordinatorIdleStatus(state, coordinator.id);
-  }
+  // The mailbox waits for acceptance, not for the whole model Turn to finish.
+  void runTrackedTurn(state, coordinator.id, coordinator.conversationId, turnId)
+    .catch((error) => emitSwarmEvent(task.id, { type: "task.error", taskId: task.id, error: String(error) }))
+    .finally(() => syncCoordinatorIdleStatus(state, coordinator.id))
+    .catch((error) => emitSwarmEvent(task.id, { type: "task.error", taskId: task.id, error: String(error) }));
 }
 
 function createActiveTask(taskId: string, workspacePath = ""): ActiveTask {
   const mailbox = new CoordinatorMailbox(
-    async (prompt, phase) => {
+    async (prompt, phase, inputId) => {
       const current = activeTasks.get(taskId);
       if (!current) return;
-      await executeCoordinatorTurn(current, prompt, phase);
+      await executeCoordinatorTurn(current, prompt, phase, inputId);
     },
     (error) => emitSwarmEvent(taskId, { type: "task.error", taskId, error: String(error) }),
   );
@@ -173,6 +194,9 @@ function createActiveTask(taskId: string, workspacePath = ""): ActiveTask {
     workspacePath,
     turns: new Map(),
     workerJobs: new Map(),
+    workerReady: new Map(),
+    workerDone: new Map(),
+    coordinatorPhase: null,
     mailbox,
     cancelled: false,
     capabilitiesPromise: null,
@@ -231,9 +255,9 @@ export function getSwarmToolHandlers(taskId: string, coordinatorId: string): Swa
       await proposeSwarmPlan(taskId, plan);
       return { status: "waiting_for_plan_confirmation" };
     },
-    spawn_agent: async (input) => {
+    spawn_agent: async (input, call) => {
       try {
-        const agent = await spawnSwarmWorker(taskId, coordinatorId, input);
+        const agent = await spawnSwarmWorker(taskId, coordinatorId, input, call?.batchId);
         return { spawned: true, agentId: agent.id, role: agent.role, status: agent.status };
       } catch (error) {
         if (error instanceof ApiError && error.code === "concurrency_limit_reached") {
@@ -413,12 +437,14 @@ function launchWorkerTurn(
   const active = ensureActive(task);
   const controller = new AbortController();
   active.workerJobs.set(agent.id, controller);
+  let ready!: () => void;
+  active.workerReady.set(agent.id, new Promise<void>((resolve) => { ready = resolve; }));
   const checkActive = () => {
     controller.signal.throwIfAborted();
     if (active.cancelled) throw new Error("swarm_cancelled");
   };
 
-  void (async () => {
+  const job = (async () => {
     let conv: Awaited<ReturnType<typeof waitForTurn>>;
     try {
       checkActive();
@@ -444,6 +470,7 @@ function launchWorkerTurn(
           capabilityScope,
         },
       });
+      ready();
       try {
         conv = await runTrackedTurn(active, agent.id, conversationId, turnId, sandboxPath);
       } finally {
@@ -485,8 +512,11 @@ function launchWorkerTurn(
   }).catch((error) => {
     emitSwarmEvent(task.id, { type: "task.error", taskId: task.id, error: String(error) });
   }).finally(async () => {
+    ready();
     if (active.workerJobs.get(agent.id) !== controller) return;
     active.workerJobs.delete(agent.id);
+    active.workerReady.delete(agent.id);
+    active.workerDone.delete(agent.id);
     if (agent.needsBrowser) browserHooks?.closeSession(conversationId);
     if (controller.signal.aborted && materializeSandbox) {
       await getWorkspaceManager().removeSandbox(sandboxPath).catch((error) => {
@@ -494,12 +524,15 @@ function launchWorkerTurn(
       });
     }
   });
+  active.workerDone.set(agent.id, job);
+  void job.catch((error) => emitSwarmEvent(task.id, { type: "task.error", taskId: task.id, error: String(error) }));
 }
 
 export async function spawnSwarmWorker(
   taskId: string,
   parentAgentId: string,
   input: { role: string; prompt: string; modelId?: string; needsBrowser?: boolean },
+  batchId?: string,
 ): Promise<SwarmAgentRecord> {
   const task = await getSwarmTask(taskId);
   ensureActive(task);
@@ -508,7 +541,7 @@ export async function spawnSwarmWorker(
   const baseTree = await getWorkspaceManager().captureTree(task.workspacePath);
   const agent = await apiRequest<SwarmAgentRecord>(`/api/swarm/tasks/${taskId}/agents`, {
     method: "POST",
-    body: JSON.stringify({ ...input, parentAgentId, baseTree }),
+    body: JSON.stringify({ ...input, parentAgentId, baseTree, batchId }),
   });
 
   const sandboxPath = sandboxDirFor(taskId, agent.id);
@@ -533,9 +566,27 @@ export async function sendSwarmWorkerMessage(
   message: string,
   fromAgentId?: string,
 ): Promise<SendWorkerMessageResult> {
+  // Serialize acceptance only; concurrent idle messages must not start overlapping Turns.
+  const previous = workerDeliveries.get(agentId);
+  const delivery = (previous ?? Promise.resolve()).catch(() => undefined)
+    .then(() => deliverSwarmWorkerMessage(taskId, agentId, message, fromAgentId));
+  workerDeliveries.set(agentId, delivery);
+  try {
+    return await delivery;
+  } finally {
+    if (workerDeliveries.get(agentId) === delivery) workerDeliveries.delete(agentId);
+  }
+}
+
+async function deliverSwarmWorkerMessage(
+  taskId: string,
+  agentId: string,
+  message: string,
+  fromAgentId?: string,
+): Promise<SendWorkerMessageResult> {
   const content = message.trim();
-  const task = await getSwarmTask(taskId);
-  const agent = task.agents.find((a) => a.id === agentId);
+  let task = await getSwarmTask(taskId);
+  let agent = task.agents.find((a) => a.id === agentId);
   if (!agent?.conversationId) throw new ApiError(404, "agent_not_found");
 
   if (isTerminalAgentStatus(agent.status)) {
@@ -552,19 +603,25 @@ export async function sendSwarmWorkerMessage(
     emitSwarmEvent(taskId, { type: "edge.pulse", taskId, fromAgentId, toAgentId: agent.id, direction: "dispatch" });
   }
 
-  const runningTurn = activeThreadTurn(agent.conversationId);
-  if (runningTurn) {
-    void waitForTurn(runningTurn)
-      ?.catch(() => undefined)
-      .finally(async () => {
-        const refreshed = await getSwarmTask(taskId).catch(() => null);
-        const latestAgent = refreshed?.agents.find((a) => a.id === agentId);
-        if (!refreshed || !latestAgent || isTerminalAgentStatus(latestAgent.status)) return;
-        const { sandboxPath, baseTree } = resolveWorkerWorkspace(refreshed, latestAgent);
-        launchWorkerTurn(refreshed, latestAgent, content, baseTree, sandboxPath);
-      });
+  const active = ensureActive(task);
+  const instruction = fromAgentId
+    ? `主控补充指令（来自 Agent ${fromAgentId}）：\n${content}`
+    : `用户补充指令：\n${content}`;
+  await active.workerReady.get(agentId);
+  if (active.cancelled) throw new ApiError(409, "invalid_task_state");
+  if (await guidance.inject(agent.conversationId, crypto.randomUUID(), instruction)) {
     return { sent: true, agentId: agent.id };
   }
+
+  // A message arriving during finalization must not race an old job into a second Turn.
+  await active.workerDone.get(agentId)?.catch(() => undefined);
+  task = await getSwarmTask(taskId);
+  agent = task.agents.find((a) => a.id === agentId);
+  if (!agent?.conversationId) throw new ApiError(404, "agent_not_found");
+  if (isTerminalAgentStatus(agent.status)) {
+    return { sent: false, code: "agent_already_finished", status: agent.status, summary: agent.summary };
+  }
+  if (active.cancelled || isTerminalTaskStatus(task.status)) throw new ApiError(409, "invalid_task_state");
 
   const resolvedBaseTree = agent.baseTree || task.baseTree || (await getWorkspaceManager().captureTree(task.workspacePath));
   const { sandboxPath } = resolveWorkerWorkspace(task, agent);
@@ -572,7 +629,7 @@ export async function sendSwarmWorkerMessage(
     await browserHooks?.openSession(agent.conversationId).catch(() => undefined);
   }
   const reopened = await emitAgentPatch(taskId, agent.id, { status: "running" });
-  launchWorkerTurn(task, reopened ?? agent, content, resolvedBaseTree, sandboxPath);
+  launchWorkerTurn(task, reopened, instruction, resolvedBaseTree, sandboxPath);
   return { sent: true, agentId: agent.id };
 }
 

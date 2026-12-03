@@ -1,6 +1,8 @@
+import { randomUUID } from "node:crypto";
+
 export type CoordinatorPhase = "clarifying" | "running";
 
-type QueuedItem = { message: string; phase: CoordinatorPhase };
+type QueuedItem = { id: string; message: string; phase: CoordinatorPhase };
 
 const RETRY_DELAYS_MS = [150, 500, 1500, 3000];
 
@@ -13,9 +15,10 @@ export class CoordinatorMailbox {
   private readonly queue: QueuedItem[] = [];
   private running = false;
   private closed = false;
+  private pendingBatch: QueuedItem[] | null = null;
 
   constructor(
-    private readonly executeTurn: (combinedPrompt: string, phase: CoordinatorPhase) => Promise<void>,
+    private readonly executeTurn: (combinedPrompt: string, phase: CoordinatorPhase, inputId: string) => Promise<void>,
     private readonly onError?: (error: unknown) => void,
     private readonly retryDelays: readonly number[] = RETRY_DELAYS_MS,
   ) {}
@@ -31,6 +34,7 @@ export class CoordinatorMailbox {
   close(): void {
     this.closed = true;
     this.queue.length = 0;
+    this.pendingBatch = null;
   }
 
   reopen(): void {
@@ -39,7 +43,7 @@ export class CoordinatorMailbox {
 
   enqueue(message: string, phase: CoordinatorPhase): void {
     if (this.closed) return;
-    this.queue.push({ message, phase });
+    this.queue.push({ id: randomUUID(), message, phase });
     void this.drain();
   }
 
@@ -48,8 +52,9 @@ export class CoordinatorMailbox {
     this.running = true;
     try {
       while (!this.closed && this.queue.length > 0) {
-        const batchCount = this.queue.length;
-        const batch = this.queue.slice(0, batchCount);
+        const batch = this.pendingBatch ?? this.queue.slice();
+        this.pendingBatch = batch;
+        const batchCount = batch.length;
         const phase = batch.some((item) => item.phase === "running") ? "running" : batch[0].phase;
         const prompt = batch.map((item) => item.message).join("\n\n---\n\n");
 
@@ -58,7 +63,7 @@ export class CoordinatorMailbox {
         for (let attempt = 0; attempt <= this.retryDelays.length; attempt += 1) {
           if (this.closed) return;
           try {
-            await this.executeTurn(prompt, phase);
+            await this.executeTurn(prompt, phase, batch[0].id);
             delivered = true;
             break;
           } catch (error) {
@@ -72,6 +77,7 @@ export class CoordinatorMailbox {
         // Shift only on success; preserve items on failure so they remain observable and retryable.
         if (delivered) {
           this.queue.splice(0, batchCount);
+          this.pendingBatch = null;
         } else {
           if (lastError !== undefined) this.onError?.(lastError);
           break;

@@ -7,6 +7,7 @@ export type ToolCall = {
   tool: string;
   arguments: unknown;
   taskId?: string;
+  batchId?: string;
 };
 
 export type ToolResult = {

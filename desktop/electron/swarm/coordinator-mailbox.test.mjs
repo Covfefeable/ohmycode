@@ -75,6 +75,6 @@ test("failed batch is retained rather than shifted so next wakeup delivers it", 
   mailbox.enqueue("worker-b report", "running");
   await delay(25);
 
-  assert.deepEqual(delivered, ["worker-a report\n\n---\n\nworker-b report"]);
+  assert.deepEqual(delivered, ["worker-a report", "worker-b report"]);
   assert.equal(mailbox.pendingCount, 0);
 });

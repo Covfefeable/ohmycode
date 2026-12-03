@@ -111,6 +111,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
   const description = agent.status === "failed"
     ? agent.errorCode === "runtime_restarted" ? t("swarm.workerInterrupted") : agent.errorCode || t("swarm.workerFailed")
     : agent.summary || agent.prompt;
+  const descriptionPreview = description.length > 200 ? `${description.slice(0, 200).trimEnd()}…` : description;
 
   return (
     <div
@@ -145,7 +146,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
       ) : telemetry?.reasoningSnippet && (agent.status === "running" || agent.status === "waiting") ? (
         <p className={styles.thinkingStream}>{telemetry.reasoningSnippet}</p>
       ) : (
-        <Tooltip content={description} className={styles.nodeDescription}><p className={styles.thinkingLine}>{description}</p></Tooltip>
+        <Tooltip content={descriptionPreview} className={styles.nodeDescription}><p className={styles.thinkingLine}>{description}</p></Tooltip>
       )}
 
       {telemetry && telemetry.recentTools.length > 0 && (
@@ -207,8 +208,6 @@ function SwarmFlowEdge({
     targetY,
     targetPosition,
   });
-  const isReturn = data?.pulse?.direction === "return";
-  const showComet = Boolean(data?.running || data?.pulse);
 
   return (
     <>
@@ -222,18 +221,6 @@ function SwarmFlowEdge({
           data?.completed ? styles.completed : "",
         ].filter(Boolean).join(" ")}
       />
-      {showComet && (
-        <circle r="3.5" fill={isReturn ? "var(--color-operation)" : "var(--color-accent)"}>
-          <animateMotion
-            dur={isReturn ? "1.1s" : "1.5s"}
-            repeatCount="indefinite"
-            keyPoints={isReturn ? "1;0" : "0;1"}
-            keyTimes="0;1"
-            calcMode="linear"
-            path={edgePath}
-          />
-        </circle>
-      )}
       {hovered && data?.pulse?.label && (
         <EdgeLabelRenderer>
           <div
@@ -251,18 +238,19 @@ function SwarmFlowEdge({
 const NODE_TYPES = { swarmAgent: SwarmAgentNode };
 const EDGE_TYPES = { swarmEdge: SwarmFlowEdge };
 
-type TopologyEntry = { id: string; parentAgentId: string | null; isCoordinator: boolean };
+type TopologyEntry = { id: string; parentAgentId: string | null; isCoordinator: boolean; batchId: string };
 
 function computeDagrePositions(topologyKey: string): Map<string, { x: number; y: number }> {
   const map = new Map<string, { x: number; y: number }>();
   if (!topologyKey) return map;
 
   const entries: TopologyEntry[] = topologyKey.split("|").map((part) => {
-    const [id, parentRaw, coordRaw] = part.split(":");
+    const [id, parentRaw, coordRaw, batchRaw] = part.split(":");
     return {
       id,
       parentAgentId: parentRaw || null,
       isCoordinator: coordRaw === "1",
+      batchId: decodeURIComponent(batchRaw || ""),
     };
   });
 
@@ -282,6 +270,24 @@ function computeDagrePositions(topologyKey: string): Map<string, { x: number; y:
     const pos = g.node(entry.id);
     const halfW = entry.isCoordinator ? 148 : 136;
     map.set(entry.id, { x: (pos?.x ?? 0) - halfW, y: (pos?.y ?? 0) - 73 });
+  }
+  const coordinator = entries.find((entry) => entry.isCoordinator);
+  if (coordinator) {
+    const origin = map.get(coordinator.id)!;
+    const groups = new Map<string, TopologyEntry[]>();
+    for (const entry of entries.filter((item) => !item.isCoordinator)) {
+      const group = groups.get(entry.batchId) ?? [];
+      group.push(entry);
+      groups.set(entry.batchId, group);
+    }
+    let row = 0;
+    for (const group of groups.values()) {
+      row += 1;
+      group.forEach((entry, index) => map.set(entry.id, {
+        x: origin.x + 148 - 136 + (index - (group.length - 1) / 2) * 316,
+        y: origin.y + row * 232,
+      }));
+    }
   }
   return map;
 }
@@ -372,7 +378,7 @@ function SwarmCanvasInner({
   });
 
   const topologyKey = task.agents
-    .map((a) => `${a.id}:${a.parentAgentId ?? ""}:${a.isCoordinator ? 1 : 0}`)
+    .map((a) => `${a.id}:${a.parentAgentId ?? ""}:${a.isCoordinator ? 1 : 0}:${encodeURIComponent(a.spawnBatchId ?? "")}`)
     .join("|");
 
   const positions = useMemo(() => computeDagrePositions(topologyKey), [topologyKey]);
@@ -509,7 +515,7 @@ function SwarmCanvasInner({
     if (!nodesInitialized || nodes.length === 0 || fittedTopologyRef.current === fitKey) return;
     const animate = fittedTopologyRef.current.startsWith(`${task.id}:`);
     fittedTopologyRef.current = fitKey;
-    void reactFlow.fitView({ padding: 0.24, minZoom: 0.65, duration: animate ? 240 : 0 });
+    void reactFlow.fitView({ padding: 0.35, minZoom: 0.15, maxZoom: 0.85, duration: animate ? 240 : 0 });
   }, [nodesInitialized, nodes.length, task.id, topologyKey, reactFlow]);
 
   const selectedAgent = task.agents.find((a) => a.id === selectedId) ?? null;
@@ -588,7 +594,7 @@ function SwarmCanvasInner({
 
           <div className={styles.hudActions}>
             <Tooltip content={t("swarm.fitCanvas")}>
-              <IconButton aria-label={t("swarm.fitCanvas")} onClick={() => void reactFlow.fitView({ padding: 0.24, minZoom: 0.65, duration: 260 })}>
+              <IconButton aria-label={t("swarm.fitCanvas")} onClick={() => void reactFlow.fitView({ padding: 0.35, minZoom: 0.15, maxZoom: 0.85, duration: 260 })}>
                 <Maximize2 size={14} />
               </IconButton>
             </Tooltip>
@@ -608,6 +614,7 @@ function SwarmCanvasInner({
         </div>
 
         <ReactFlow
+          minZoom={0.15}
           nodes={nodes}
           edges={edges}
           onNodesChange={onNodesChange}

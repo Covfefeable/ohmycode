@@ -400,6 +400,7 @@ def spawn_agent(user_id: UUID, task_id: UUID, payload: dict[str, Any]) -> SwarmA
         task,
         "agent.spawned",
         {
+            "batchId": str(payload.get("batchId") or "")[:200],
             "role": role,
             "parentAgentId": str(parent_id) if parent_id else None,
             "needsBrowser": agent.needs_browser,

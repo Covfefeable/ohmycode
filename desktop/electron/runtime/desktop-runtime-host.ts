@@ -112,6 +112,12 @@ export function closeAgentRuntime(): void {
   runtimeStore = null;
 }
 
+const turnReadiness = new Map<string, Promise<void>>();
+
+export async function waitForTurnReady(turnId: string): Promise<void> {
+  await turnReadiness.get(turnId);
+}
+
 export function startTurn(input: StartTurnInput): { turnId: string } {
   if (activeThreads.has(input.threadId)) throw new Error("turn_already_running");
   const turnId = input.turnId ?? crypto.randomUUID();
@@ -121,6 +127,9 @@ export function startTurn(input: StartTurnInput): { turnId: string } {
   const projector = new TurnEventProjector(input.threadId, turnId);
   executions.set(turnId, execution);
   activeThreads.set(input.threadId, turnId);
+  let markReady!: () => void;
+  const ready = new Promise<void>((resolve) => { markReady = resolve; });
+  turnReadiness.set(turnId, ready);
   append(turnId, { type: "turn.started", threadId: input.threadId, turnId });
   const running = streamMessage(
     input.threadId,
@@ -130,6 +139,7 @@ export function startTurn(input: StartTurnInput): { turnId: string } {
     input.attachments,
     (event) => {
       if (event.type === "run.started") {
+        markReady();
         if (!input.editMessageId) append(turnId, projector.userMessage(event.messageId ?? `user-${turnId}`, input.content, input.attachments, true));
         if (input.followupId) void followupReceived(input.threadId, input.followupId).catch(console.error);
       }
@@ -153,6 +163,8 @@ export function startTurn(input: StartTurnInput): { turnId: string } {
     if (snapshot?.status === "in_progress" && !interrupting.has(turnId)) append(turnId, { type: "turn.failed", threadId: input.threadId, turnId, errorCode: error instanceof Error ? error.message : "runtime_failed" });
     throw error;
   }).finally(() => {
+    markReady();
+    turnReadiness.delete(turnId);
     const completed = requireJournal().snapshot(turnId)?.status === "completed";
     completion.delete(turnId);
     executions.delete(turnId);

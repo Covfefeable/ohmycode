@@ -25,7 +25,7 @@
   right: var(--space-4);
   z-index: var(--z-header);
   display: flex;
-  align-items: center;
+  align-items: stretch;
   justify-content: space-between;
   gap: var(--space-3);
   pointer-events: none;
@@ -33,6 +33,7 @@
 
 .hudPill,
 .hudActions {
+  min-height: 44px;
   pointer-events: auto;
   display: inline-flex;
   align-items: center;
@@ -177,12 +178,13 @@
 
 .coordTag {
   flex-shrink: 0;
-  border-radius: var(--radius-data);
+  border-radius: var(--radius-sm);
   background: var(--color-accent-soft);
   color: var(--color-accent);
-  padding: 1px 5px;
-  font-size: 10px;
-  font-weight: 600;
+  border: 1px solid color-mix(in srgb, var(--color-accent) 40%, transparent);
+  padding: 2px 6px;
+  font-size: 11px;
+  font-weight: 400;
 }
 
 .statusDot {

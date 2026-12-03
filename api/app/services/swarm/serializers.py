@@ -18,8 +18,18 @@ def _format_value(value: Any, kind: str) -> Any:
 
 def serialize_agent(agent: SwarmAgent) -> dict[str, Any]:
     return {
-        json_key: _format_value(getattr(agent, attr), kind)
-        for attr, json_key, kind, _writable in AGENT_FIELDS
+        **{
+            json_key: _format_value(getattr(agent, attr), kind)
+            for attr, json_key, kind, _writable in AGENT_FIELDS
+        },
+        "spawnBatchId": next(
+            (
+                event.payload.get("batchId", "")
+                for event in agent.task.events
+                if event.agent_id == agent.id and event.event_type == "agent.spawned"
+            ),
+            "",
+        ),
     }
 
 

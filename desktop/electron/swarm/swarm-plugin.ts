@@ -168,7 +168,7 @@ export type SwarmToolName = keyof typeof TOOL_TABLE;
 type ToolPayload<K extends SwarmToolName> = typeof TOOL_TABLE[K] extends ToolEntry<infer P> ? P : never;
 
 export type SwarmToolHandlers = {
-  [K in SwarmToolName]: (input: ToolPayload<K>) => Promise<unknown>;
+  [K in SwarmToolName]: (input: ToolPayload<K>, call?: ToolCall) => Promise<unknown>;
 };
 
 export function createSwarmCoordinatorPlugin(
@@ -205,8 +205,8 @@ export function createSwarmCoordinatorPlugin(
       const entry = activeTools.get(name);
       if (!entry) throw new Error(`unknown_swarm_tool:${call.tool}`);
       const parsed = entry.spec.parse((call.arguments ?? {}) as Record<string, unknown>);
-      const handler = handlers[name] as (input: unknown) => Promise<unknown>;
-      return handler(parsed);
+      const handler = handlers[name] as (input: unknown, call: ToolCall) => Promise<unknown>;
+      return handler(parsed, call);
     },
   });
 }

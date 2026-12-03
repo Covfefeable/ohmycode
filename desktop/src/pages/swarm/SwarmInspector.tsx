@@ -33,6 +33,8 @@ export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAg
   const { t } = useTranslation();
   const { toast } = useFeedback();
   const panelRef = useRef<HTMLElement>(null);
+  const bodyRef = useRef<HTMLDivElement>(null);
+  const followBottomRef = useRef(true);
   const resize = useSidePanelResize(panelRef, true, "ohmycode.swarmInspectorWidth");
   const [tab, setTab] = useState<"stream" | "changes" | "browser">("stream");
   const [selectedFile, setSelectedFile] = useState<string | null>(null);
@@ -42,6 +44,20 @@ export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAg
   const [browserState, setBrowserState] = useState<BrowserState | null>(null);
 
   const thread = useAgentThread(agent.conversationId);
+  useEffect(() => {
+    followBottomRef.current = true;
+    if (bodyRef.current) bodyRef.current.scrollTop = bodyRef.current.scrollHeight;
+  }, [agent.id, tab]);
+  useEffect(() => {
+    const body = bodyRef.current;
+    if (!body) return;
+    const observer = new ResizeObserver(() => {
+      if (followBottomRef.current) body.scrollTop = body.scrollHeight;
+    });
+    for (const child of body.children) observer.observe(child);
+    if (followBottomRef.current) body.scrollTop = body.scrollHeight;
+    return () => observer.disconnect();
+  }, [agent.id, tab, thread.messages]);
   const activeFile = selectedFile && agent.changedFiles.some((f) => f.path === selectedFile)
     ? selectedFile
     : agent.changedFiles[0]?.path ?? null;
@@ -162,7 +178,10 @@ export function SwarmInspector({ taskId, agent, onMerge, onSendMessage, onStopAg
 
       {tab === "stream" && (
         <>
-          <div className={styles.body}>
+          <div ref={bodyRef} className={styles.body} onScroll={(event) => {
+            const body = event.currentTarget;
+            followBottomRef.current = body.scrollHeight - body.scrollTop - body.clientHeight < 64;
+          }}>
             {!agent.isCoordinator && agent.prompt && (
               <details className={styles.promptDetails}>
                 <summary>{t("swarm.inspectorPrompt")}</summary>

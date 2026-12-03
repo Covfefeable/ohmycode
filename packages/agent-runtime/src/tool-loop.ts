@@ -83,7 +83,7 @@ export async function runToolLoop(options: ToolLoopOptions): Promise<void> {
     }
     if (!requests.length) return;
     const results = await Promise.all(requests.map((request) => {
-      if (!request.rejection) return options.tools.execute(request);
+      if (!request.rejection) return options.tools.execute({ ...request, batchId: `${requests[0].runId}:${requests[0].callId}` });
       const result = { callId: request.callId, result: request.rejection };
       options.onEvent({ type: "tool.completed", ...result });
       return result;
