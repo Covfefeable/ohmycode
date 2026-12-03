@@ -464,6 +464,7 @@ export const en = {
     skills: "Skills",
   },
   swarm: {
+    workerInterrupted: "Execution interrupted. Dispatch again.", workerFailed: "Sub-agent execution failed",
     title: "Agent Swarm",
     eyebrow: "PARALLEL MULTI-AGENT WORKSPACE",
     heading: "Clarify first, then execute in parallel",

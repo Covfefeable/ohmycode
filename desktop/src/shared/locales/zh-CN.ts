@@ -463,6 +463,7 @@ export const zhCN = {
     skills: "Skills",
   },
   swarm: {
+    workerInterrupted: "执行已中断，请重新派发", workerFailed: "子 Agent 执行失败",
     title: "Agent 协作",
     eyebrow: "并行多 Agent 工作空间",
     heading: "实时并行，事半功倍",

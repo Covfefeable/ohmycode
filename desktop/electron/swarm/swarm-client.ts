@@ -68,17 +68,13 @@ export async function emitAgentPatch(
   taskId: string,
   agentId: string,
   payload: Record<string, unknown>,
-): Promise<SwarmAgentRecord | null> {
-  try {
-    const updated = await apiRequest<SwarmAgentRecord>(`/api/swarm/agents/${agentId}`, {
-      method: "PATCH",
-      body: JSON.stringify(payload),
-    });
-    emitSwarmEvent(taskId, { type: "agent.updated", agent: updated });
-    return updated;
-  } catch {
-    return null;
-  }
+): Promise<SwarmAgentRecord> {
+  const updated = await apiRequest<SwarmAgentRecord>(`/api/swarm/agents/${agentId}`, {
+    method: "PATCH",
+    body: JSON.stringify(payload),
+  });
+  emitSwarmEvent(taskId, { type: "agent.updated", agent: updated });
+  return updated;
 }
 
 export function recordTaskInbox(

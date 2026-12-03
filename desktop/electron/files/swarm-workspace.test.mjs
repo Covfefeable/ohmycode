@@ -1,9 +1,34 @@
 import test from "node:test";
 import assert from "node:assert/strict";
+import { Buffer } from "node:buffer";
 import { mkdtemp, mkdir, readFile, rm, writeFile } from "node:fs/promises";
 import os from "node:os";
 import path from "node:path";
 import { SwarmWorkspaceManager } from "../../dist-electron/files/swarm-workspace.js";
+
+test("sandbox batch extraction preserves binary, duplicate and empty files and honours cancellation", async () => {
+  const root = await mkdtemp(path.join(os.tmpdir(), "swarm-batch-"));
+  try {
+    const workspace = path.join(root, "project");
+    await mkdir(workspace);
+    const bytes = Buffer.from([0, 10, 255, 13, 0, 42]);
+    await writeFile(path.join(workspace, "binary"), bytes);
+    await writeFile(path.join(workspace, "duplicate"), bytes);
+    await writeFile(path.join(workspace, "empty"), "");
+    const manager = new SwarmWorkspaceManager(path.join(root, "store"));
+    const tree = await manager.captureTree(workspace);
+    const sandbox = path.join(root, "sandbox");
+    await manager.createSandbox(workspace, tree, sandbox);
+    assert.deepEqual(await readFile(path.join(sandbox, "binary")), bytes);
+    assert.deepEqual(await readFile(path.join(sandbox, "duplicate")), bytes);
+    assert.equal((await readFile(path.join(sandbox, "empty"))).length, 0);
+    const controller = new globalThis.AbortController();
+    controller.abort();
+    await assert.rejects(manager.createSandbox(workspace, tree, sandbox, controller.signal), { name: "AbortError" });
+  } finally {
+    await rm(root, { recursive: true, force: true });
+  }
+});
 
 test("non-git parallel sandboxes merge cleanly, detect conflicts, preserve node_modules, and rollback", async () => {
   const root = await mkdtemp(path.join(os.tmpdir(), "ohmycode-swarm-ws-"));

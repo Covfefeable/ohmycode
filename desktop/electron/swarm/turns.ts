@@ -8,6 +8,7 @@ import { activeThreadTurn, interruptTurn, startTurn, waitForTurn } from "../runt
 import type { CapabilityScope } from "../runtime/types.js";
 import { resolveSwarmCapabilityScope } from "./capability-scope.js";
 import { CoordinatorMailbox, type CoordinatorPhase } from "./coordinator-mailbox.js";
+import { orphanedAgents } from "./recovery-policy.js";
 import {
   callTask,
   emitAgentPatch,
@@ -42,6 +43,7 @@ type ActiveTask = {
   taskId: string;
   workspacePath: string;
   turns: Map<string, ActiveTurn>;
+  workerJobs: Map<string, AbortController>;
   mailbox: CoordinatorMailbox;
   cancelled: boolean;
   capabilitiesPromise: Promise<CapabilityScope> | null;
@@ -170,6 +172,7 @@ function createActiveTask(taskId: string, workspacePath = ""): ActiveTask {
     taskId,
     workspacePath,
     turns: new Map(),
+    workerJobs: new Map(),
     mailbox,
     cancelled: false,
     capabilitiesPromise: null,
@@ -188,18 +191,15 @@ function ensureActive(task: SwarmTaskRecord): ActiveTask {
 }
 
 async function recoverOrphanedTask(task: SwarmTaskRecord): Promise<SwarmTaskRecord> {
-  if (isTerminalTaskStatus(task.status) || recoveringTasks.has(task.id)) return task;
-  const staleAgents = task.agents.filter(
-    (agent) =>
-      agent.status === "running" &&
-      (!agent.conversationId || !activeThreadTurn(agent.conversationId)),
-  );
+  if (isTerminalTaskStatus(task.status) || activeTasks.has(task.id) || recoveringTasks.has(task.id)) return task;
+  const staleAgents = orphanedAgents(task, activeTasks.has(task.id), (id) => Boolean(activeThreadTurn(id)));
   if (staleAgents.length === 0) return task;
 
   recoveringTasks.add(task.id);
   try {
     const patchedById = new Map<string, SwarmAgentRecord>();
     for (const agent of staleAgents) {
+      if (activeTasks.has(task.id)) break;
       const updated = agent.isCoordinator
         ? await emitAgentPatch(task.id, agent.id, { status: "idle" })
         : await emitAgentPatch(task.id, agent.id, { status: "failed", errorCode: "runtime_restarted" });
@@ -411,18 +411,27 @@ function launchWorkerTurn(
   const conversationId = agent.conversationId;
   if (!conversationId) return;
   const active = ensureActive(task);
+  const controller = new AbortController();
+  active.workerJobs.set(agent.id, controller);
+  const checkActive = () => {
+    controller.signal.throwIfAborted();
+    if (active.cancelled) throw new Error("swarm_cancelled");
+  };
 
   void (async () => {
     let conv: Awaited<ReturnType<typeof waitForTurn>>;
     try {
+      checkActive();
       if (materializeSandbox) {
-        await getWorkspaceManager().createSandbox(task.workspacePath, baseTree, sandboxPath);
+        await getWorkspaceManager().createSandbox(task.workspacePath, baseTree, sandboxPath, controller.signal);
+        checkActive();
         await emitAgentPatch(task.id, agent.id, { sandboxPath, status: "running" });
       }
       if (agent.needsBrowser) {
         await browserHooks?.openSession(conversationId).catch(() => undefined);
       }
       const capabilityScope = await getTaskCapabilities(active, task);
+      checkActive();
       const { turnId } = startTurn({
         threadId: conversationId,
         content: prompt,
@@ -441,16 +450,19 @@ function launchWorkerTurn(
         if (agent.needsBrowser) browserHooks?.closeSession(conversationId);
       }
     } catch (error) {
+      if (active.cancelled || controller.signal.aborted) return;
       await handleWorkerFailure(active, task, agent, error);
       return;
     }
 
-    const afterTree = await getWorkspaceManager().captureTree(sandboxPath, task.workspacePath).catch(() => baseTree);
+    checkActive();
+    const afterTree = await getWorkspaceManager().captureTree(sandboxPath, task.workspacePath);
     const changedFiles = afterTree !== baseTree
-      ? await getWorkspaceManager().diffTrees(task.workspacePath, baseTree, afterTree).catch(() => [])
+      ? await getWorkspaceManager().diffTrees(task.workspacePath, baseTree, afterTree)
       : [];
     const lastMsg = [...(conv?.messages ?? [])].reverse().find((m) => m.role === "assistant");
     const summary = lastMsg?.content ?? "";
+    checkActive();
     await emitAgentPatch(task.id, agent.id, { status: "completed", afterTree, changedFiles, summary });
 
     if (active.cancelled) return;
@@ -467,7 +479,21 @@ function launchWorkerTurn(
     const report = `子 Agent「${agent.role}」(${agent.id}) 已完成。\n改动文件数：${changedFiles.length}\n结果摘要：\n${summary || "(无文本输出)"}`;
     await recordTaskInbox(task.id, "worker", report, agent.id).catch(() => null);
     active.mailbox.enqueue(report, "running");
-  })();
+  })().catch(async (error) => {
+    if (active.cancelled || controller.signal.aborted) return;
+    await handleWorkerFailure(active, task, agent, error);
+  }).catch((error) => {
+    emitSwarmEvent(task.id, { type: "task.error", taskId: task.id, error: String(error) });
+  }).finally(async () => {
+    if (active.workerJobs.get(agent.id) !== controller) return;
+    active.workerJobs.delete(agent.id);
+    if (agent.needsBrowser) browserHooks?.closeSession(conversationId);
+    if (controller.signal.aborted && materializeSandbox) {
+      await getWorkspaceManager().removeSandbox(sandboxPath).catch((error) => {
+        emitSwarmEvent(task.id, { type: "task.error", taskId: task.id, error: String(error) });
+      });
+    }
+  });
 }
 
 export async function spawnSwarmWorker(
@@ -552,6 +578,7 @@ export async function sendSwarmWorkerMessage(
 
 export async function stopSwarmAgent(taskId: string, agentId: string): Promise<SwarmAgentRecord | null> {
   const active = activeTasks.get(taskId);
+  active?.workerJobs.get(agentId)?.abort();
   const turn = active?.turns.get(agentId);
   if (turn) {
     await interruptTurn(turn.turnId).catch(() => undefined);
@@ -589,6 +616,7 @@ export async function stopSwarmTask(taskId: string): Promise<SwarmTaskRecord> {
   const active = activeTasks.get(taskId);
   if (active) {
     active.cancelled = true;
+    for (const controller of active.workerJobs.values()) controller.abort();
     active.mailbox.close();
     for (const turn of active.turns.values()) {
       await interruptTurn(turn.turnId).catch(() => undefined);

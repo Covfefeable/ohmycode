@@ -46,7 +46,7 @@ export class SwarmWorkspaceManager {
   private git(
     repoRoot: string,
     args: string[],
-    options: { input?: Buffer; cwd?: string; useRepoDir?: boolean; allowExit1?: boolean } = {},
+    options: { input?: Buffer; cwd?: string; useRepoDir?: boolean; allowExit1?: boolean; signal?: AbortSignal } = {},
   ): Promise<{ stdout: Buffer; code: number }> {
     const env = Object.fromEntries(Object.entries(process.env).filter(([k]) => !k.toUpperCase().startsWith("GIT_")));
     const useRepoDir = options.useRepoDir ?? true;
@@ -58,6 +58,7 @@ export class SwarmWorkspaceManager {
       const child = spawn("git", finalArgs, {
         cwd,
         windowsHide: true,
+        signal: options.signal,
         env: {
           ...env,
           GIT_CONFIG_NOSYSTEM: "1",
@@ -195,16 +196,31 @@ export class SwarmWorkspaceManager {
     return { path: file, original: original.toString("utf8"), modified: modified.toString("utf8") };
   }
 
-  async createSandbox(repoRootInput: string, baseTree: string, sandboxDir: string): Promise<string> {
+  async createSandbox(repoRootInput: string, baseTree: string, sandboxDir: string, signal?: AbortSignal): Promise<string> {
+    signal?.throwIfAborted();
     const root = await realpath(repoRootInput);
     await this.removeSandbox(sandboxDir);
     await mkdir(sandboxDir, { recursive: true });
     const entries = await this.treeEntries(root, baseTree);
+    signal?.throwIfAborted();
+    const { stdout: blobs } = await this.git(root, ["cat-file", "--batch"], {
+      input: Buffer.from([...entries.values()].map((entry) => entry.oid).join("\n") + "\n"),
+      signal,
+    });
+    let cursor = 0;
     for (const [rel, entry] of entries) {
+      signal?.throwIfAborted();
+      const headerEnd = blobs.indexOf(10, cursor);
+      const [oid, kind, sizeText] = blobs.subarray(cursor, headerEnd).toString("ascii").split(" ");
+      const size = Number(sizeText);
+      if (headerEnd < 0 || oid !== entry.oid || kind !== "blob" || !Number.isSafeInteger(size) || size < 0 || headerEnd + size + 1 >= blobs.length) {
+        throw new Error("swarm_invalid_blob_batch");
+      }
+      const bytes = blobs.subarray(headerEnd + 1, headerEnd + 1 + size);
+      cursor = headerEnd + size + 2;
       const dest = path.join(sandboxDir, ...rel.split("/"));
       await mkdir(path.dirname(dest), { recursive: true });
-      const { stdout } = await this.git(root, ["cat-file", "blob", entry.oid]);
-      await writeFile(dest, stdout);
+      await writeFile(dest, bytes, { signal });
       if (process.platform !== "win32") await chmod(dest, entry.mode === "100755" ? 0o755 : 0o644);
     }
     for (const dep of LINKABLE_DIRS) {

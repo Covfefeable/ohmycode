@@ -108,6 +108,9 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
   const statusLabel = agent.isCoordinator && agent.status === "waiting" && workerProgress && workerProgress.total > 0
     ? t("swarm.waitingWorkers", workerProgress)
     : t(`swarm.agent_${agent.status}`);
+  const description = agent.status === "failed"
+    ? agent.errorCode === "runtime_restarted" ? t("swarm.workerInterrupted") : agent.errorCode || t("swarm.workerFailed")
+    : agent.summary || agent.prompt;
 
   return (
     <div
@@ -124,7 +127,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
       <div className={styles.nodeHeader}>
         <div className={styles.nodeIdentity}>
           <span className={`${styles.statusDot} ${styles[agent.status] ?? ""}`} />
-          <span className={styles.roleName}>{agent.role}</span>
+          <Tooltip content={agent.role} className={styles.roleRoot}><span className={styles.roleName}>{agent.role}</span></Tooltip>
           {agent.isCoordinator && <span className={styles.coordTag}>{t("swarm.coordinatorBadge")}</span>}
         </div>
         <span className={`${styles.statusChip} ${styles[agent.status] ?? ""}`}>
@@ -142,7 +145,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
       ) : telemetry?.reasoningSnippet && (agent.status === "running" || agent.status === "waiting") ? (
         <p className={styles.thinkingStream}>{telemetry.reasoningSnippet}</p>
       ) : (
-        <p className={styles.thinkingLine}>{agent.summary || agent.prompt}</p>
+        <Tooltip content={description} className={styles.nodeDescription}><p className={styles.thinkingLine}>{description}</p></Tooltip>
       )}
 
       {telemetry && telemetry.recentTools.length > 0 && (
@@ -195,6 +198,7 @@ function SwarmFlowEdge({
   targetPosition,
   data,
 }: EdgeProps<Edge<FlowEdgeData>>) {
+  const [hovered, setHovered] = useState(false);
   const [edgePath, labelX, labelY] = getBezierPath({
     sourceX,
     sourceY,
@@ -208,6 +212,7 @@ function SwarmFlowEdge({
 
   return (
     <>
+      <path d={edgePath} fill="none" stroke="transparent" strokeWidth={18} onMouseEnter={() => setHovered(true)} onMouseLeave={() => setHovered(false)} />
       <path
         id={id}
         d={edgePath}
@@ -229,7 +234,7 @@ function SwarmFlowEdge({
           />
         </circle>
       )}
-      {data?.pulse?.label && (
+      {hovered && data?.pulse?.label && (
         <EdgeLabelRenderer>
           <div
             className={styles.edgeLabel}
@@ -504,7 +509,7 @@ function SwarmCanvasInner({
     if (!nodesInitialized || nodes.length === 0 || fittedTopologyRef.current === fitKey) return;
     const animate = fittedTopologyRef.current.startsWith(`${task.id}:`);
     fittedTopologyRef.current = fitKey;
-    void reactFlow.fitView({ padding: 0.24, duration: animate ? 240 : 0 });
+    void reactFlow.fitView({ padding: 0.24, minZoom: 0.65, duration: animate ? 240 : 0 });
   }, [nodesInitialized, nodes.length, task.id, topologyKey, reactFlow]);
 
   const selectedAgent = task.agents.find((a) => a.id === selectedId) ?? null;
@@ -583,7 +588,7 @@ function SwarmCanvasInner({
 
           <div className={styles.hudActions}>
             <Tooltip content={t("swarm.fitCanvas")}>
-              <IconButton aria-label={t("swarm.fitCanvas")} onClick={() => void reactFlow.fitView({ padding: 0.24, duration: 260 })}>
+              <IconButton aria-label={t("swarm.fitCanvas")} onClick={() => void reactFlow.fitView({ padding: 0.24, minZoom: 0.65, duration: 260 })}>
                 <Maximize2 size={14} />
               </IconButton>
             </Tooltip>

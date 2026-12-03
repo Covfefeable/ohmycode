@@ -63,6 +63,19 @@ export function SwarmIntakeView({
   const [submitting, setSubmitting] = useState(false);
   const capRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
+  const rootRef = useRef<HTMLDivElement>(null);
+  const composerRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const composer = composerRef.current;
+    const root = rootRef.current;
+    if (!composer || !root) return;
+    const observer = new ResizeObserver(() => {
+      root.style.setProperty("--swarm-composer-height", `${composer.getBoundingClientRect().height}px`);
+    });
+    observer.observe(composer);
+    return () => observer.disconnect();
+  }, [task?.id]);
 
   const effectiveModelId = selectedModelId || models[0]?.id || "";
   const coordinator = task?.agents.find((a) => a.isCoordinator);
@@ -219,7 +232,7 @@ export function SwarmIntakeView({
   const questions = task.pendingQuestions ?? [];
 
   return (
-    <div className={styles.root}>
+    <div ref={rootRef} className={styles.root}>
       <header className={styles.stepHeader}>
         <div className={styles.titleGroup}>
           <h1>{task.title}</h1>
@@ -357,7 +370,7 @@ export function SwarmIntakeView({
         </div>
       </div>
 
-      <div className={styles.composerDock}>
+      <div ref={composerRef} className={styles.composerDock}>
         <TaskComposer
           sessionId={coordinator?.conversationId ?? undefined}
           busy={thread.running}
