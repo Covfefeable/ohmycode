@@ -1,4 +1,4 @@
-import { app, nativeImage, session, WebContentsView, type BrowserWindow, type WebContents, type WebPreferences } from "electron";
+import { app, session, WebContentsView, type BrowserWindow, type WebContents, type WebPreferences } from "electron";
 import type { BrowserBounds, BrowserCommand, BrowserState } from "./types.js";
 import { browserUrl, fitBounds } from "./types.js";
 import { evaluatePage, pageAction, pageSnapshot, uploadFiles } from "./page-tools.js";
@@ -321,14 +321,16 @@ export class BrowserHost {
     if (tool === "browser_screenshot") {
       if (!tab.presented) throw new Error("browser_page_not_presented: open this conversation's browser panel before its first screenshot; text snapshots and page actions work without it");
       const page = tab.contents;
-      if (!page.debugger.isAttached()) page.debugger.attach("1.3");
       let timer: ReturnType<typeof setTimeout>;
-      const capture = page.debugger.sendCommand("Page.captureScreenshot", { format: "png", captureBeyondViewport: false });
+      // Electron manages the capture lifecycle for hidden pages; a bare CDP capture
+      // may wait forever for a compositor frame after the native view is hidden.
+      const capture = page.capturePage(undefined, { stayHidden: true, stayAwake: true });
       const timeout = new Promise<never>((_resolve, reject) => { timer = setTimeout(() => reject(new Error("browser_screenshot_timeout")), 15_000); });
-      const { data } = await Promise.race([capture, timeout]).finally(() => clearTimeout(timer)) as { data: string };
-      const bytes = Buffer.from(data, "base64");
-      const image = nativeImage.createFromBuffer(bytes);
-      return { contentKind: "image", source: "browser", dataUrl: `data:image/png;base64,${data}`, mimeType: "image/png", byteLength: bytes.length, ...image.getSize() };
+      const image = await Promise.race([capture, timeout]).finally(() => clearTimeout(timer));
+      if (image.isEmpty()) throw new Error("browser_screenshot_empty");
+      const bytes = image.toPNG();
+      // PNG dimensions are pixels; NativeImage.getSize() can be DIP on Retina displays.
+      return { contentKind: "image", source: "browser", dataUrl: `data:image/png;base64,${bytes.toString("base64")}`, mimeType: "image/png", byteLength: bytes.length, width: bytes.readUInt32BE(16), height: bytes.readUInt32BE(20) };
     }
     throw new Error("browser_unknown_tool");
   }

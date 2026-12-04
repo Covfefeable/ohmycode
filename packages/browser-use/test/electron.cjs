@@ -53,6 +53,11 @@ async function main() {
   try {
     host.layout("one", { x: 400, y: 100, width: 600, height: 600 });
     const base = `http://127.0.0.1:${server.address().port}`;
+    if (process.env.BROWSER_USE_TEST_CASE === "screenshots") {
+      await require("./screenshots.cjs")(host, window, base);
+      console.log("PASS: browser tools screenshot lifecycle");
+      return;
+    }
     const plugin = createBrowserPlugin(host, "one", true);
     const textPlugin = createBrowserPlugin(host, "one", false);
     assert.equal(plugin.handles("browser_network"), true);
@@ -71,6 +76,7 @@ async function main() {
     await host.execute("one", "browser_act", { action: "click", nodeId: button.nodeId });
     const changed = await host.execute("one", "browser_snapshot", {});
     assert.ok(changed.nodes.some((node) => node.role === "heading" && node.name === "Changed through tool"));
+    console.log("Browser fixture: foreground screenshot");
     const image = await host.execute("one", "browser_screenshot", {});
     assert.match(image.dataUrl, /^data:image\/png;base64,/);
     assert.ok(image.width > 0);
@@ -91,6 +97,7 @@ async function main() {
     window.focus();
     visiblePages().at(-1).webContents.focus();
     await advanced.test(host, base, process.env.BROWSER_USE_TEST_PROFILE);
+    console.log("Browser fixture: tab selection and conversation switching");
     await host.execute("one", "browser_navigate", { action: "navigate", url: base });
     await assert.rejects(host.execute("one", "browser_navigate", { action: "navigate", url: "file:///etc/passwd" }));
     assert.equal(host.state("one").tabs[0].url, `${base}/`);
@@ -103,6 +110,7 @@ async function main() {
     assert.equal(visiblePages().length, baseChildren, "inactive conversation browser is hidden");
     assert.equal(host.state("two").tabs.length, 0);
     assert.equal(host.state("one").tabs.length, 2, "switching conversation preserves tabs");
+    console.log("Browser fixture: background screenshot after conversation switch");
     const backgroundImage = await host.execute("one", "browser_screenshot", {});
     assert.ok(backgroundImage.width > 0, "background browser tools keep working after leaving a conversation");
     host.layout("one", null);

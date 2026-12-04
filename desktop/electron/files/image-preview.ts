@@ -1,7 +1,7 @@
 import path from "node:path";
 import { executeViewImage } from "./image-tool.js";
 import { listProjects } from "../projects/projects-service.js";
-import { getSwarmTask } from "../swarm/swarm-scheduler.js";
+import { getSwarmTaskSnapshot } from "../swarm/task-query.js";
 import { previewImageAsset } from "./image-assets.js";
 
 import type { ImageScope } from "../../contracts/domain.js";
@@ -15,7 +15,7 @@ export async function previewWorkspaceImage(scope: ImageScope | undefined, refer
   if (!scope) throw new Error("workspace_required");
   const workspace = "conversationId" in scope
     ? (await listProjects()).find((project) => project.conversations.some((conversation) => conversation.id === scope.conversationId))?.path
-    : (await getSwarmTask(scope.taskId)).workspacePath;
+    : (await getSwarmTaskSnapshot(scope.taskId)).workspacePath;
   if (!workspace) throw new Error("workspace_not_found");
   const image = await executeViewImage({ projectId: "", imageUrl: reference }, workspace);
   return image.dataUrl;

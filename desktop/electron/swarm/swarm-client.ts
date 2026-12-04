@@ -1,4 +1,5 @@
 import { apiRequest } from "../api/api-client.js";
+import { getSwarmTaskSnapshot } from "./task-query.js";
 import type {
   SwarmAgentRecord,
   SwarmAgentTelemetry,
@@ -42,7 +43,7 @@ export function emitSwarmEvent(taskId: string, event: SwarmStreamEvent): void {
 export const listSwarmTasks = (): Promise<SwarmTaskRecord[]> => apiRequest("/api/swarm/tasks");
 
 export async function getSwarmTask(taskId: string): Promise<SwarmTaskRecord> {
-  const task = await apiRequest<SwarmTaskRecord>(`/api/swarm/tasks/${taskId}`);
+  const task = await getSwarmTaskSnapshot(taskId);
   return onTaskLoadedHook ? onTaskLoadedHook(task) : task;
 }
 

@@ -128,6 +128,19 @@ pnpm --dir desktop test:browser
 实际 ProjectList 与 ConversationChat，用模拟 IPC 验证全局跳转、Ctrl/Cmd+F、上一条/下一条、
 退出搜索，以及查看旧消息时流式输出继续且不抢滚动；不连接真实模型或用户数据。
 
+## Electron 浏览器截图回归
+
+单独运行截图生命周期用例，不经过键盘焦点、对话框或下载流程：
+
+```bash
+pnpm --dir packages/browser-use build
+pnpm --dir packages/browser-use exec node --test --test-name-pattern=screenshots test/electron.test.mjs
+```
+
+覆盖前台、切换会话后的后台、弹层遮罩隐藏、恢复前台以及从未展示的页面；每阶段更改可见标记并检查截图像素，避免把旧帧或空白图片判为成功。
+日志包含阶段、原生视图和窗口的可见状态、页面尺寸、页面 Visibility API 状态及截图耗时。隐藏页面的截图使用 Electron `webContents.capturePage` 管理捕获生命周期，保持隐藏，不临时展示或抢占焦点；15 秒超时不变。
+Windows 本机通过不能替代 macOS CI 验证。`downloads` 只是完整用例中的一个阶段名称，不能仅凭最后一条阶段日志判断下载断言失败。
+
 ## CI 与测试约束
 
 - 每个 PR 和 main 推送运行后端回归、客户端检查、迁移及 Compose 配置校验。

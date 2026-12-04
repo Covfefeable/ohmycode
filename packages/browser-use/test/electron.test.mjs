@@ -7,9 +7,9 @@ import { fileURLToPath } from "node:url";
 import test from "node:test";
 import electron from "electron";
 
-test("real Electron browser integration", { timeout: 60_000 }, async () => {
+for (const scenario of ["integration", "screenshots"]) test(`real Electron browser ${scenario}`, { timeout: 60_000 }, async (t) => {
   const profile = await mkdtemp(join(tmpdir(), "ohmycode-browser-test-"));
-  const env = { ...process.env, BROWSER_USE_TEST_PROFILE: profile };
+  const env = { ...process.env, BROWSER_USE_TEST_PROFILE: profile, BROWSER_USE_TEST_CASE: scenario };
   delete env.ELECTRON_RUN_AS_NODE;
   let output = "";
   try {
@@ -19,5 +19,6 @@ test("real Electron browser integration", { timeout: 60_000 }, async () => {
     const code = await new Promise((resolve, reject) => { child.once("error", reject); child.once("exit", resolve); });
     assert.equal(code, 0, output);
     assert.match(output, /PASS: browser tools/);
+    if (scenario === "screenshots") t.diagnostic(output.trim());
   } finally { await rm(profile, { recursive: true, force: true, maxRetries: 5, retryDelay: 200 }); }
 });

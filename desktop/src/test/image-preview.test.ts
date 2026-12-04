@@ -6,9 +6,9 @@ import { afterEach, expect, test, vi } from "vitest";
 import { previewWorkspaceImage } from "../../electron/files/image-preview";
 import { executeViewImage } from "../../electron/files/image-tool";
 
-const { listProjects, getMultiAgentTask } = vi.hoisted(() => ({ listProjects: vi.fn(), getMultiAgentTask: vi.fn() }));
+const { listProjects, getSwarmTaskSnapshot } = vi.hoisted(() => ({ listProjects: vi.fn(), getSwarmTaskSnapshot: vi.fn() }));
 vi.mock("../../electron/projects/projects-service", () => ({ listProjects }));
-vi.mock("../../electron/multi-agents/multi-agent-service", () => ({ getMultiAgentTask }));
+vi.mock("../../electron/swarm/task-query", () => ({ getSwarmTaskSnapshot }));
 
 let root: string | undefined;
 let attachmentRoot: string | undefined;
@@ -25,11 +25,13 @@ test("普通会话与协作的本地图片、file URL 使用服务端确认的�
   const image = Buffer.from("iVBORw0KGgoAAAANSUhEUgAAAAEAAAABCAQAAAC1HAwCAAAAC0lEQVR42mP8/x8AAwMCAO+aN+kAAAAASUVORK5CYII=", "base64");
   await writeFile(file, image);
   listProjects.mockResolvedValue([{ path: root, conversations: [{ id: "thread" }] }]);
-  getMultiAgentTask.mockResolvedValue({ workspacePath: root });
+  getSwarmTaskSnapshot.mockResolvedValue({ workspacePath: root });
   const expected = `data:image/png;base64,${image.toString("base64")}`;
   expect(await previewWorkspaceImage({ conversationId: "thread" }, "下载.png")).toBe(expected);
   expect(await previewWorkspaceImage({ conversationId: "thread" }, pathToFileURL(file).href)).toBe(expected);
   expect(await previewWorkspaceImage({ taskId: "task" }, file)).toBe(expected);
+  expect(await previewWorkspaceImage({ taskId: "task" }, "下载.png")).toBe(expected);
+  expect(getSwarmTaskSnapshot).toHaveBeenCalledWith("task");
   await expect(previewWorkspaceImage({ conversationId: "thread" }, "..")).rejects.toThrow("view_image_not_a_file");
   await writeFile(path.join(root, "not-image.txt"), "not an image");
   await expect(previewWorkspaceImage({ conversationId: "thread" }, "not-image.txt")).rejects.toThrow("view_image_not_an_image");
