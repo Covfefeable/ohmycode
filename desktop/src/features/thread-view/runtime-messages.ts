@@ -24,7 +24,15 @@ export function projectRuntimeMessages(current: LocalMessage[], events: RuntimeE
     }
     if (index >= 0) {
       const message = messages[index];
-      messages[index] = { ...message, activity: updateActivity(message.activity ?? [], event) };
+      const activity = updateActivity(message.activity ?? [], event);
+      const lastOutput = activity.filter((step) => step.type === "message" || step.type === "tool").at(-1);
+      messages[index] = {
+        ...message,
+        activity,
+        ...(event.type === "turn.completed" && lastOutput?.type === "message"
+          ? { content: lastOutput.content }
+          : {}),
+      };
     }
   }
   return messages;
