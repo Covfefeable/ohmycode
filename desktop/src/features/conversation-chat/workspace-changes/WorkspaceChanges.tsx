@@ -9,7 +9,7 @@ import { useSidePanelResize } from "../../../shared/hooks/useSidePanelResize";
 import { useFeedback } from "../../feedback";
 import styles from "./WorkspaceChanges.module.css";
 
-const FileDiffViewer = lazy(() => import("../activity-timeline/file-diff-viewer/FileDiffViewer").then((module) => ({ default: module.FileDiffViewer })));
+const FileDiffViewer = lazy(() => import("../../thread-view/activity-timeline/file-diff-viewer/FileDiffViewer").then((module) => ({ default: module.FileDiffViewer })));
 type FileTab = { key: string; id: string; file: string; version: number; loading: boolean; detail?: { path: string; original: string; modified: string } };
 
 export function WorkspaceChanges({ conversationId, sending, records, failed, refresh, active, onClose }: {

@@ -40,8 +40,8 @@ import { IconButton } from "../../shared/ui/icon-button";
 import { Tooltip } from "../../shared/ui/tooltip";
 import { PopoverMenu } from "../../shared/ui/popover-menu";
 import { SwarmInspector } from "./SwarmInspector";
-import { activitySummaryKeys, groupActivitySteps } from "../../features/conversation-chat/activity-timeline/activity-groups";
-import { toolResultFailed } from "../../features/conversation-chat/activity-timeline/tool-presentation";
+import { activitySummaryKeys, groupActivitySteps } from "../../features/thread-view/activity-timeline/activity-groups";
+import { toolResultFailed } from "../../features/thread-view/activity-timeline/tool-presentation";
 import styles from "./SwarmCanvas.module.css";
 
 type SwarmTask = Awaited<ReturnType<typeof window.ohmycode.swarm.get>>;

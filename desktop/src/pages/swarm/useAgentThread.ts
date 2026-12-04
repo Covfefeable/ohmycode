@@ -1,6 +1,6 @@
 import { useEffect, useState } from "react";
-import { subscribeConversationEvents } from "../../features/conversation-chat/conversation-subscription";
-import { projectRuntimeMessages } from "../../features/conversation-chat/runtime-messages";
+import { subscribeConversationEvents } from "../../features/thread-view/conversation-subscription";
+import { projectRuntimeMessages } from "../../features/thread-view/runtime-messages";
 
 export function useAgentThread(conversationId: string | null | undefined) {
   const [state, setState] = useState<{ id: string | null; messages: LocalMessage[]; running: boolean }>({

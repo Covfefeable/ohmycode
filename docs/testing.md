@@ -153,6 +153,11 @@ Windows 本机通过不能替代 macOS CI 验证。`downloads` 只是完整用�
 传递依赖检查沿普通聊天入口和公共执行层遍历 import、re-export、动态 import，包括 barrel，防止间接加载 Swarm。ESLint 同时约束直接导入。
 第一阶段在 Windows 通过 Runtime 回归（共享包 25 项、桌面及 Swarm 30 项）、UI 回归（307 项）、类型检查、Lint 和构建。
 
+Renderer 的线程订阅、消息投影及活动时间线位于 `desktop/src/features/thread-view/`。普通聊天只保留自己的输入与队列 UI，Swarm 保留画布、节点和线程抽屉；共享模块不依赖两边的功能目录。
+`test:ui` 的 `thread-isolation.test.tsx` 同时挂载普通聊天与 Swarm 线程，覆盖同进程事件隔离、重复事件、节点切换期间旧请求返回，以及历史快照和实时事件重叠后的重放。
+依赖检查还从 Swarm 页面和共享视图入口沿动态导入及 barrel 追踪，防止 Swarm 或共享模块重新依赖普通聊天内部文件。
+第二阶段在 Windows 通过 Runtime 回归（共享包 25 项、桌面及 Swarm 31 项）、UI 回归（82 个文件 / 310 项）、类型检查、Lint 和构建；没有修改数据库结构或 Flask 的流式接口。
+
 ## CI 与测试约束
 
 - 每个 PR 和 main 推送运行后端回归、客户端检查、迁移及 Compose 配置校验。

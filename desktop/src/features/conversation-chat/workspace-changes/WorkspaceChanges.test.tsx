@@ -6,7 +6,7 @@ import { useState } from "react";
 import { useWorkspaceChanges } from "./useWorkspaceChanges";
 import { WorkspaceChangesButton } from "./WorkspaceChangesButton";
 
-vi.mock("../activity-timeline/file-diff-viewer/FileDiffViewer", () => ({ FileDiffViewer: () => <div>File diff</div> }));
+vi.mock("../../thread-view/activity-timeline/file-diff-viewer/FileDiffViewer", () => ({ FileDiffViewer: () => <div>File diff</div> }));
 
 const record = {
   id: "snapshot", threadId: "thread", turnId: "turn", userRequest: "Fix the conversation layout without changing file restoration behavior", createdAt: "2026-11-16T00:00:00Z", status: "ready" as const,

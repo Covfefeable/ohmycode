@@ -1,6 +1,6 @@
-import { ActivityExpansionProvider } from "../../features/conversation-chat/activity-timeline/ActivityExpansionProvider";
-import { ActivityTimeline } from "../../features/conversation-chat/activity-timeline/ActivityTimeline";
-import { withoutFinalResponse } from "../../features/conversation-chat/activity-timeline/updateActivity";
+import { ActivityExpansionProvider } from "../../features/thread-view/activity-timeline/ActivityExpansionProvider";
+import { ActivityTimeline } from "../../features/thread-view/activity-timeline/ActivityTimeline";
+import { withoutFinalResponse } from "../../features/thread-view/activity-timeline/updateActivity";
 import { ImageScopeContext } from "../../shared/ui/image-preview/image-scope";
 import { MarkdownContent } from "../../shared/ui/markdown-content";
 import styles from "./SwarmThreadMessages.module.css";

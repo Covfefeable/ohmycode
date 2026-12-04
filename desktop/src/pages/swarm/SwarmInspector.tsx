@@ -13,7 +13,7 @@ import { useAgentThread } from "./useAgentThread";
 import styles from "./SwarmInspector.module.css";
 
 const FileDiffViewer = lazy(() =>
-  import("../../features/conversation-chat/activity-timeline/file-diff-viewer/FileDiffViewer").then((m) => ({
+  import("../../features/thread-view/activity-timeline/file-diff-viewer/FileDiffViewer").then((m) => ({
     default: m.FileDiffViewer,
   })),
 );

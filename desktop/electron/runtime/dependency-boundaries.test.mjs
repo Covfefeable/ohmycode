@@ -26,7 +26,7 @@ async function dependencies(entry) {
       const resolved = path.resolve(path.dirname(file), specifier).replace(/\.js$/, ".ts");
       if (/\.(css|png|svg)$/.test(resolved)) continue;
       let target;
-      for (const candidate of [resolved, resolved.replace(/\.ts$/, ".d.ts"), `${resolved}.ts`, `${resolved}.tsx`, path.join(resolved, "index.ts"), path.join(resolved, "index.tsx")]) {
+      for (const candidate of [resolved, resolved.replace(/\.ts$/, ".d.ts"), `${resolved}.ts`, `${resolved}.tsx`, `${resolved}.d.ts`, path.join(resolved, "index.ts"), path.join(resolved, "index.tsx")]) {
         try { await readFile(candidate); target = candidate; break; } catch (error) { if (!["ENOENT", "EISDIR"].includes(error.code)) throw error; }
       }
       assert.ok(target, `unresolved local import ${specifier} in ${file}`);
@@ -43,5 +43,17 @@ test("ordinary entry and shared execution do not load Swarm, including barrel im
     assert.deepEqual(graph.filter((file) => file.startsWith("electron/swarm/")), [], entry);
     assert.equal(graph.includes("electron/runtime/desktop-runtime-host.ts"), true);
     if (entry.includes("runtime/")) assert.equal(graph.includes("electron/conversations/followup-host.ts"), false);
+  }
+});
+
+test("Swarm views never reach ordinary chat internals and thread-view is neutral", async () => {
+  for (const entry of [
+    "src/pages/swarm/SwarmPage.tsx",
+    "src/pages/swarm/useAgentThread.ts", "src/pages/swarm/SwarmCanvas.tsx", "src/pages/swarm/SwarmThreadMessages.tsx",
+    "src/features/thread-view/conversation-subscription.ts", "src/features/thread-view/runtime-messages.ts", "src/features/thread-view/activity-timeline/ActivityTimeline.tsx",
+  ]) {
+    const graph = await dependencies(entry);
+    assert.deepEqual(graph.filter((file) => file.startsWith("src/features/conversation-chat/")), [], entry);
+    if (entry.includes("thread-view/")) assert.deepEqual(graph.filter((file) => file.startsWith("src/pages/swarm/")), [], entry);
   }
 });

@@ -1,6 +1,6 @@
 import { createRoot } from "react-dom/client";
-import { ToolResultView } from "../../features/conversation-chat/activity-timeline/ToolResultView";
-import { presentToolActivity } from "../../features/conversation-chat/activity-timeline/tool-presentation";
+import { ToolResultView } from "../../features/thread-view/activity-timeline/ToolResultView";
+import { presentToolActivity } from "../../features/thread-view/activity-timeline/tool-presentation";
 import { i18n } from "../../app/i18n";
 import "../../app/global.css";
 

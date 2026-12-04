@@ -26,6 +26,14 @@ export default tseslint.config(
     rules: { "no-restricted-imports": ["error", { patterns: ["**/swarm/**", "**/swarm-scheduler*"] }] },
   },
   {
+    files: ["src/pages/swarm/**/*.{ts,tsx}", "src/features/thread-view/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", { patterns: ["**/conversation-chat", "**/conversation-chat/**"] }] },
+  },
+  {
+    files: ["src/features/thread-view/**/*.{ts,tsx}"],
+    rules: { "no-restricted-imports": ["error", { patterns: ["**/conversation-chat", "**/conversation-chat/**", "**/pages/swarm", "**/pages/swarm/**"] }] },
+  },
+  {
     files: ["tests/**/*.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },

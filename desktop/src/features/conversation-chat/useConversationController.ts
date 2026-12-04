@@ -2,8 +2,8 @@ import { useCallback, useEffect, useRef, useState } from "react";
 import { useTranslation } from "react-i18next";
 import { useFeedback } from "../feedback";
 import { classifyRequestError } from "../../shared/lib/request-error";
-import { projectRuntimeMessages } from "./runtime-messages";
-import { subscribeConversationEvents } from "./conversation-subscription";
+import { projectRuntimeMessages } from "../thread-view/runtime-messages";
+import { subscribeConversationEvents } from "../thread-view/conversation-subscription";
 import { mergeTurnMessages } from "./message-history";
 import { useConversationModel } from "./useConversationModel";
 
