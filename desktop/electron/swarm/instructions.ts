@@ -1,6 +1,6 @@
-import type { DesktopExecutionContext } from "../runtime/types.js";
+import type { SwarmDecisionMode } from "./types.js";
 
-export function swarmInstructions(context?: DesktopExecutionContext): string {
+export function swarmInstructions(context?: { isHost: boolean; swarm: { decisionMode: SwarmDecisionMode } }): string {
   if (!context?.swarm) return "";
   if (!context.isHost) return [
     "You are a worker in a coordinated task. Follow the assigned scope and user constraints.",

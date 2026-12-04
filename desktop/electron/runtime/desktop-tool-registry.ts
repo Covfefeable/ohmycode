@@ -17,8 +17,6 @@ import {
   createDynamicMcpPlugin,
   DynamicToolCatalog,
 } from "./tools/capability-plugins.js";
-import { createSwarmCoordinatorPlugin, createSwarmWorkerPlugin } from "../swarm/swarm-plugin.js";
-import { getSwarmToolHandlers, reportSwarmWorkerProgress } from "../swarm/swarm-scheduler.js";
 import { createFilePlugin } from "./tools/file-plugin.js";
 import { createImagePlugin } from "./tools/image-plugin.js";
 import { createTaskPlanPlugin } from "./tools/task-plan-plugin.js";
@@ -33,7 +31,7 @@ import { withOperationApproval } from "./operation-approval.js";
 
 type RegistryOptions = {
   execution: DesktopTurnExecution;
-  executionContext?: DesktopExecutionContext;
+  executionContext: DesktopExecutionContext;
   workspaceRoot?: string;
   projectId: string;
   conversationId: string;
@@ -46,12 +44,6 @@ type RegistryOptions = {
 };
 
 function toolError(error: unknown): { error: string; code?: string } {
-  if (error instanceof ApiError && error.code === "agent_cannot_schedule_itself") {
-    return {
-      code: error.code,
-      error: "You cannot hand the collaboration turn to yourself. Choose another member.",
-    };
-  }
   const code = apiErrorCode(error, "tool_failed");
   return { error: code, ...(error instanceof ApiError ? { code } : {}) };
 }
@@ -78,20 +70,15 @@ export class DesktopToolRegistry implements ToolExecutor {
 
   constructor(private readonly options: RegistryOptions) {
     this.registry.register(createTaskPlanPlugin());
-    if (options.executionContext?.needsBrowser ?? true) {
+    if (options.executionContext.needsBrowser ?? true) {
       this.registry.register(createBrowserPlugin(activeBrowser(), options.conversationId, options.supportsVision, options.execution.signal));
     }
     this.registry.register(createAndroidPlugin(androidHost(), options.conversationId, options.supportsVision, options.execution.signal));
-    if (options.executionContext?.swarm) {
-      const { taskId, phase, decisionMode } = options.executionContext.swarm;
-      this.registry.register(options.executionContext.isHost
-        ? createSwarmCoordinatorPlugin(phase, decisionMode, getSwarmToolHandlers(taskId, options.executionContext.ownerId))
-        : createSwarmWorkerPlugin((message) => reportSwarmWorkerProgress(taskId, options.executionContext!.ownerId, message)));
-    }
+    for (const plugin of options.executionContext.extensionTools ?? []) this.registry.register(plugin);
     if (options.supportsVision) {
       this.registry.register(createImagePlugin(options));
     }
-    const capabilityScope = options.executionContext?.capabilityScope;
+    const capabilityScope = options.executionContext.capabilityScope;
     const dynamicTools = new DynamicToolCatalog(
       options.initialDynamicDefinitions ?? [],
       (name) => this.registry.definitions().some((definition) => definition.name === name),
@@ -126,7 +113,7 @@ export class DesktopToolRegistry implements ToolExecutor {
         conversationId: this.options.conversationId,
         userRequest: this.options.userRequest,
         workspace: this.options.workspaceRoot,
-        automatic: Boolean(this.options.executionContext),
+        automatic: this.options.executionContext.approvalPolicy === "allow",
         signal: this.options.execution.signal,
         tool: request.tool,
         arguments: request.arguments,

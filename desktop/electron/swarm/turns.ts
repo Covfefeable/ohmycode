@@ -6,6 +6,7 @@ import { apiRequest } from "../api/api-client.js";
 import { SwarmWorkspaceManager } from "../files/swarm-workspace.js";
 import { activeThreadTurn, getThreadSnapshot, interruptTurn, startTurn, waitForTurn, waitForTurnReady } from "../runtime/desktop-runtime-host.js";
 import { workerProgress } from "./worker-progress.js";
+import { swarmExecutionContext } from "./execution-context.js";
 import type { CapabilityScope } from "../runtime/types.js";
 import { resolveSwarmCapabilityScope } from "./capability-scope.js";
 import { CoordinatorMailbox, type CoordinatorPhase } from "./coordinator-mailbox.js";
@@ -164,14 +165,15 @@ async function executeCoordinatorTurn(state: ActiveTask, prompt: string, phase: 
     content: prompt,
     modelId: task.coordinatorModelId ?? undefined,
     reasoningEffort: task.reasoningEffort || undefined,
-    executionContext: {
-      ownerId: coordinator.id,
+    executionContext: swarmExecutionContext({
+      role: "coordinator",
+      conversationId: coordinator.conversationId,
       workspacePath: task.workspacePath,
-      isHost: true,
-      needsBrowser: false,
       capabilityScope,
-      swarm: { taskId: task.id, phase, decisionMode: task.decisionMode },
-    },
+      phase,
+      decisionMode: task.decisionMode,
+      handlers: getSwarmToolHandlers(task.id, coordinator.id),
+    }),
   });
 
   // The mailbox waits for acceptance, not for the whole model Turn to finish.
@@ -465,14 +467,15 @@ function launchWorkerTurn(
         threadId: conversationId,
         content: prompt,
         modelId: agent.modelId ?? undefined,
-        executionContext: {
-          ownerId: agent.id,
+        executionContext: swarmExecutionContext({
+          role: "worker",
+          conversationId,
           workspacePath: sandboxPath,
-          isHost: false,
           needsBrowser: agent.needsBrowser,
           capabilityScope,
-          swarm: { taskId: task.id, phase: "running", decisionMode: task.decisionMode },
-        },
+          decisionMode: task.decisionMode,
+          sendMessage: (message) => reportSwarmWorkerProgress(task.id, agent.id, message),
+        }),
       });
       ready();
       try {

@@ -1,5 +1,4 @@
-import type { SwarmDecisionMode } from "@ohmycode/protocol";
-import type { ProviderToolDefinition } from "@ohmycode/tool-contracts";
+import type { ProviderToolDefinition, ToolPlugin } from "@ohmycode/tool-contracts";
 
 export type CapabilityScope = {
   enabledSkillIds: string[];
@@ -9,10 +8,18 @@ export type CapabilityScope = {
 };
 
 export type DesktopExecutionContext = {
-  ownerId: string;
-  workspacePath: string;
-  isHost: boolean;
+  projectId: string;
+  workspacePath?: string;
+  approvalPolicy: "conversation" | "allow";
   needsBrowser?: boolean;
   capabilityScope?: CapabilityScope;
-  swarm?: { taskId: string; phase: "clarifying" | "running"; decisionMode: SwarmDecisionMode };
+  instructions?: string;
+  extensionTools?: ToolPlugin[];
+};
+
+/** Bound to one Turn by its owner, never selected through a global current mode. */
+export type TurnLifecycle = {
+  started?(): void;
+  inputReceived?(inputId: string): void;
+  settled?(completed: boolean): void;
 };

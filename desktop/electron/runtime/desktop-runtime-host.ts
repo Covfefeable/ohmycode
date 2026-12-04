@@ -5,28 +5,27 @@ import type { RuntimeEvent, RuntimeEventPayload, TurnSnapshot } from "@ohmycode/
 import type { LocalConversation, LocalMessage, MessageAttachment } from "../projects/types.js";
 import {
   streamMessage,
-} from "../conversations/conversation-service.js";
+} from "./turn-service.js";
 import { SqliteEventStore } from "./sqlite-event-store.js";
-import type { DesktopExecutionContext } from "./types.js";
+import type { DesktopExecutionContext, TurnLifecycle } from "./types.js";
 import {
   createDesktopTurnExecution,
   type DesktopTurnExecution,
 } from "./desktop-execution-adapter.js";
-import { initializeFollowups, finishFollowups, followupReceived } from "./followup-host.js";
 import { startCancellationRecovery } from "./cancellation-recovery.js";
 import { setSnapshotRequestReader } from "../files/snapshot-host.js";
 import { cancelOperationApprovals, setApprovalPreferences } from "./operation-approval.js";
 
 type StartTurnInput = {
   turnId?: string;
-  followupId?: string;
   threadId: string;
   content: string;
   modelId?: string;
   reasoningEffort?: string;
   editMessageId?: string;
   attachments?: MessageAttachment[];
-  executionContext?: DesktopExecutionContext;
+  executionContext: DesktopExecutionContext | Promise<DesktopExecutionContext>;
+  lifecycle?: TurnLifecycle;
 };
 
 let journal: EventJournal | null = null;
@@ -59,8 +58,8 @@ function requireJournal(): EventJournal {
   return journal;
 }
 
-export function initializeAgentRuntime(): void {
-  if (journal) return;
+export function initializeAgentRuntime(): SqliteEventStore {
+  if (runtimeStore) return runtimeStore;
   runtimeStore = new SqliteEventStore(
     path.join(app.getPath("userData"), "runtime-events.sqlite"),
   );
@@ -74,10 +73,6 @@ export function initializeAgentRuntime(): void {
       if (event.type === "item.completed" && event.item.kind === "user_message" && (event.item.input as { initial?: boolean } | undefined)?.initial) return event.item.content;
     }
     return undefined;
-  });
-  initializeFollowups(runtimeStore, {
-    active: activeThreadTurn,
-    start: (threadId, input) => { startTurn({ threadId, turnId: input.turnId, content: input.content, modelId: input.modelId, reasoningEffort: input.reasoningEffort, attachments: input.attachments, followupId: input.id }); },
   });
   const persistedExecutions = new Map(
     runtimeStore.loadExecutions().map((state) => [state.turnId, state]),
@@ -100,6 +95,7 @@ export function initializeAgentRuntime(): void {
     });
   }
   stopCancellationRecovery = startCancellationRecovery(runtimeStore, (turnId) => executions.has(turnId) || interrupting.has(turnId));
+  return runtimeStore;
 }
 
 export function closeAgentRuntime(): void {
@@ -141,10 +137,10 @@ export function startTurn(input: StartTurnInput): { turnId: string } {
       if (event.type === "run.started") {
         markReady();
         if (!input.editMessageId) append(turnId, projector.userMessage(event.messageId ?? `user-${turnId}`, input.content, input.attachments, true));
-        if (input.followupId) void followupReceived(input.threadId, input.followupId).catch(console.error);
+        input.lifecycle?.started?.();
       }
       if (interrupting.has(turnId)) return;
-      if (event.type === "input.received") void followupReceived(input.threadId, event.inputId).catch(console.error);
+      if (event.type === "input.received") input.lifecycle?.inputReceived?.(event.inputId);
       for (const projected of projector.project(event)) append(turnId, projected);
     },
     execution,
@@ -170,7 +166,7 @@ export function startTurn(input: StartTurnInput): { turnId: string } {
     executions.delete(turnId);
     execution.complete();
     activeThreads.delete(input.threadId);
-    if (!input.executionContext) void finishFollowups(input.threadId, completed).catch(console.error);
+    input.lifecycle?.settled?.(completed);
   });
   completion.set(turnId, running);
   void running.catch(() => undefined);

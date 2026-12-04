@@ -1,31 +1,17 @@
 import { runToolLoop, type AgentStreamEvent, type AgentTask } from "@ohmycode/agent-runtime";
-import { listProjects } from "../projects/projects-service.js";
 import type { LocalConversation, MessageAttachment } from "../projects/types.js";
-import { DesktopToolRegistry } from "../runtime/desktop-tool-registry.js";
-import type { DesktopTurnExecution } from "../runtime/desktop-execution-adapter.js";
-import type { DesktopExecutionContext } from "../runtime/types.js";
-import { ConversationTransport } from "./conversation-transport.js";
+import { DesktopToolRegistry } from "./desktop-tool-registry.js";
+import type { DesktopTurnExecution } from "./desktop-execution-adapter.js";
+import type { DesktopExecutionContext } from "./types.js";
+import { ConversationTransport } from "../conversations/conversation-transport.js";
 import { getModels } from "../settings/settings-service.js";
 import { getAndroidState } from "../android/android-service.js";
 import { beginWorkspaceSnapshot } from "../files/snapshot-host.js";
 import { shellLaunch } from "../terminal/platform.js";
-import { swarmInstructions } from "../swarm/instructions.js";
 
 export type ConversationStreamEvent = AgentStreamEvent;
 export type { AgentTask };
 const threadDynamicTools = new Map<string, import("@ohmycode/tool-contracts").ProviderToolDefinition[]>();
-async function conversationWorkspace(
-  conversationId: string,
-  executionContext?: DesktopExecutionContext,
-): Promise<{ projectId: string; workspaceRoot?: string }> {
-  if (executionContext) {
-    return { projectId: conversationId, workspaceRoot: executionContext.workspacePath };
-  }
-  const project = (await listProjects()).find((item) =>
-    item.conversations.some((conversation) => conversation.id === conversationId),
-  );
-  return { projectId: project?.id ?? conversationId, workspaceRoot: project?.path };
-}
 
 export async function streamMessage(
   conversationId: string,
@@ -35,22 +21,19 @@ export async function streamMessage(
   attachments: MessageAttachment[] | undefined,
   onEvent: (event: ConversationStreamEvent) => void,
   execution: DesktopTurnExecution,
-  executionContext?: DesktopExecutionContext,
+  context: DesktopExecutionContext | Promise<DesktopExecutionContext>,
   turnId?: string,
   reasoningEffort?: string,
 ): Promise<LocalConversation> {
   if (!turnId) throw new Error("turn_id_required");
-  const { projectId, workspaceRoot } = await conversationWorkspace(
-    conversationId,
-    executionContext,
-  );
-  const capabilityScope = executionContext?.capabilityScope;
+  const executionContext = await context;
+  const { projectId, workspacePath: workspaceRoot, capabilityScope } = executionContext;
   const workspaceInstructions = [
     `Host platform: ${process.platform} (${process.arch}).`,
     `Terminal shell: ${shellLaunch("").executable}.`,
     ...(workspaceRoot ? [`Workspace root: ${workspaceRoot}.`] : []),
     "Use commands supported by this shell. Do not assume POSIX syntax or support for &&.",
-    swarmInstructions(executionContext),
+    executionContext.instructions ?? "",
     ...(capabilityScope?.skillInstructions ? [capabilityScope.skillInstructions] : []),
   ].join("\n");
   const transport = new ConversationTransport(execution.signal);

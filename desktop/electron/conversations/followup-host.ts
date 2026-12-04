@@ -4,7 +4,7 @@ import type { FollowupInput, FollowupState } from "@ohmycode/protocol";
 import { readTokens } from "../auth/token-store.js";
 import { getApiUrl } from "../config.js";
 import { ApiError, apiRequest } from "../api/api-client.js";
-import type { SqliteEventStore } from "./sqlite-event-store.js";
+import type { SqliteEventStore } from "../runtime/sqlite-event-store.js";
 
 type Host = { active(threadId: string): string | undefined; start(threadId: string, input: FollowupInput): void };
 const queues = new Map<string, FollowupQueue>();

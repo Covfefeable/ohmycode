@@ -141,6 +141,18 @@ pnpm --dir packages/browser-use exec node --test --test-name-pattern=screenshots
 日志包含阶段、原生视图和窗口的可见状态、页面尺寸、页面 Visibility API 状态及截图耗时。隐藏页面的截图使用 Electron `webContents.capturePage` 管理捕获生命周期，保持隐藏，不临时展示或抢占焦点；15 秒超时不变。
 Windows 本机通过不能替代 macOS CI 验证。`downloads` 只是完整用例中的一个阶段名称，不能仅凭最后一条阶段日志判断下载断言失败。
 
+## 普通聊天与 Swarm 的执行边界
+
+重构基线为 `61c7acf`（Windows，2026-12-04）：修改前 `test:runtime`、`test:ui`（81 个文件 / 307 项）和 Desktop `typecheck` 均通过。
+此前完整真实浏览器用例存在本机原生全选输入断言失败，macOS 截图结果需要对应 CI 验证；它们不属于本次聊天依赖重构的修复范围，不跳过这些用例。
+
+普通聊天通过 `conversations/conversation-turns.ts` 启动 Turn，持有普通队列回执与结束处理。Swarm 通过自己的入口组装目录、角色提示、能力范围和扩展工具。
+公共 Runtime 只执行入口传入的配置，并在清理活跃 Turn 后通知所属入口结束；它不初始化或读写普通聊天队列，也不导入 Swarm。
+
+`test:runtime` 包含公共 Runtime 与 Swarm 的全部 Node 回归：三种批准模式、普通聊天和 Swarm 并行收件隔离、重复回执、失败和停止、角色工具范围、mailbox、运行中引导与恢复策略。
+传递依赖检查沿普通聊天入口和公共执行层遍历 import、re-export、动态 import，包括 barrel，防止间接加载 Swarm。ESLint 同时约束直接导入。
+第一阶段在 Windows 通过 Runtime 回归（共享包 25 项、桌面及 Swarm 30 项）、UI 回归（307 项）、类型检查、Lint 和构建。
+
 ## CI 与测试约束
 
 - 每个 PR 和 main 推送运行后端回归、客户端检查、迁移及 Compose 配置校验。

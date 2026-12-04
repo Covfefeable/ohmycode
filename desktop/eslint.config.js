@@ -22,6 +22,10 @@ export default tseslint.config(
     languageOptions: { globals: globals.node },
   },
   {
+    files: ["electron/runtime/**/*.ts", "electron/conversations/**/*.ts"],
+    rules: { "no-restricted-imports": ["error", { patterns: ["**/swarm/**", "**/swarm-scheduler*"] }] },
+  },
+  {
     files: ["tests/**/*.mjs"],
     languageOptions: { globals: { ...globals.node, ...globals.browser } },
   },

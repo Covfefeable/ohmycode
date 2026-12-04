@@ -5,7 +5,8 @@ const mocks = vi.hoisted(() => ({ activeThreadTurn: vi.fn(), startTurn: vi.fn(),
 vi.mock("../../electron/browser/browser-service", () => ({ activeBrowser: () => ({ closeSession: mocks.closeSession }) }));
 vi.mock("../../electron/projects/projects-service", () => ({ deleteConversation: mocks.deleteConversation }));
 vi.mock("../../electron/runtime/desktop-runtime-host", () => ({ activeThreadTurn: mocks.activeThreadTurn, startTurn: mocks.startTurn }));
-vi.mock("../../electron/runtime/followup-host", () => ({ followupSnapshot: mocks.followupSnapshot, enqueueFollowup: mocks.enqueueFollowup }));
+vi.mock("../../electron/conversations/conversation-turns", () => ({ startConversationTurn: mocks.startTurn }));
+vi.mock("../../electron/conversations/followup-host", () => ({ followupSnapshot: mocks.followupSnapshot, enqueueFollowup: mocks.enqueueFollowup }));
 
 beforeEach(() => {
   vi.clearAllMocks();

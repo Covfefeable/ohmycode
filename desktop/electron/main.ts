@@ -18,6 +18,7 @@ import { stopAllTerminals } from "./terminal/terminal-manager.js";
 import { closeMcpSessions } from "./capabilities/mcp-manager.js";
 import { createMainWindow } from "./window/create-main-window.js";
 import { closeAgentRuntime, initializeAgentRuntime } from "./runtime/desktop-runtime-host.js";
+import { initializeConversationRuntime } from "./conversations/conversation-turns.js";
 
 const hasSingleInstanceLock = app.requestSingleInstanceLock();
 
@@ -38,7 +39,7 @@ if (!hasSingleInstanceLock) {
   });
 
   app.whenReady().then(() => {
-    initializeAgentRuntime();
+    initializeConversationRuntime(initializeAgentRuntime());
     registerAuthIpc();
     registerBrowserIpc();
     registerAndroidIpc();

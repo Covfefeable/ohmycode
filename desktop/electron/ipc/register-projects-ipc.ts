@@ -15,7 +15,7 @@ import {
   suggestFollowups,
 } from "../projects/projects-service.js";
 import { getThreadSnapshot, interruptTurn, waitForTurn } from "../runtime/desktop-runtime-host.js";
-import { followupSnapshot, resumeFollowups, steerFollowup, withdrawFollowup } from "../runtime/followup-host.js";
+import { followupSnapshot, resumeFollowups, steerFollowup, withdrawFollowup } from "../conversations/followup-host.js";
 import type { ConversationHistoryQuery, MessageAttachment, MessageSearchQuery } from "../projects/types.js";
 import { removeConversation, submitConversationMessage } from "../conversations/conversation-actions.js";
 import { listWorkspaceSnapshots, workspaceSnapshotDetail, restoreWorkspaceFile, restoreWorkspaceTurn } from "../files/snapshot-host.js";
