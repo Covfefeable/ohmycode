@@ -1,4 +1,4 @@
-import { useEffect, useRef, useState } from "react";
+import { useEffect, useRef, useState, type FormEvent } from "react";
 import { Check, FolderOpen, HelpCircle, LoaderCircle, Play, Sparkles, Workflow } from "lucide-react";
 import { useTranslation } from "react-i18next";
 import { useFeedback } from "../../features/feedback";
@@ -60,22 +60,10 @@ export function SwarmIntakeView({
   const [capOpen, setCapOpen] = useState(false);
   const [answers, setAnswers] = useState<Record<string, string | string[]>>({});
   const [clarifyNote, setClarifyNote] = useState("");
+  const [revision, setRevision] = useState("");
   const [submitting, setSubmitting] = useState(false);
   const capRef = useRef<HTMLDivElement>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
-  const rootRef = useRef<HTMLDivElement>(null);
-  const composerRef = useRef<HTMLDivElement>(null);
-
-  useEffect(() => {
-    const composer = composerRef.current;
-    const root = rootRef.current;
-    if (!composer || !root) return;
-    const observer = new ResizeObserver(() => {
-      root.style.setProperty("--swarm-composer-height", `${composer.getBoundingClientRect().height}px`);
-    });
-    observer.observe(composer);
-    return () => observer.disconnect();
-  }, [task?.id]);
 
   const effectiveModelId = selectedModelId || models[0]?.id || "";
   const coordinator = task?.agents.find((a) => a.isCoordinator);
@@ -97,6 +85,24 @@ export function SwarmIntakeView({
   const toggleId = (list: string[], id: string, setter: (next: string[]) => void) => {
     setter(list.includes(id) ? list.filter((x) => x !== id) : [...list, id]);
   };
+
+  const submitRevision = async (event: FormEvent) => {
+    event.preventDefault();
+    if (!revision.trim() || submitting) return;
+    setSubmitting(true);
+    try {
+      await onSteerCoordinator(revision.trim());
+      setRevision("");
+    } catch {
+      toast({ type: "error", message: t("swarm.steerFailed") });
+    } finally {
+      setSubmitting(false);
+    }
+  };
+  const revisionForm = <form className={styles.revisionForm} onSubmit={(event) => void submitRevision(event)}>
+    <input className={styles.noteInput} value={revision} onChange={(event) => setRevision(event.target.value)} aria-label={t("swarm.reviseHint")} placeholder={t("swarm.reviseHint")} disabled={submitting} />
+    <Button type="submit" disabled={submitting || !revision.trim()}>{t("swarm.send")}</Button>
+  </form>;
 
   if (!task) {
     const totalCaps = skillIds.length + mcpIds.length;
@@ -232,12 +238,13 @@ export function SwarmIntakeView({
   const questions = task.pendingQuestions ?? [];
 
   return (
-    <div ref={rootRef} className={styles.root}>
+    <div className={styles.root}>
       <header className={styles.stepHeader}>
         <div className={styles.titleGroup}>
           <h1>{task.title}</h1>
           <p className={styles.workspaceMeta}>{task.workspacePath}</p>
         </div>
+        {thread.running && <Button variant="danger" onClick={() => void onStopTask()}>{t("swarm.stopTask")}</Button>}
       </header>
 
       <div ref={scrollRef} className={styles.scrollArea}>
@@ -285,12 +292,13 @@ export function SwarmIntakeView({
                           key={opt}
                           type="button"
                           className={`${styles.optionBtn} ${selected ? styles.selected : ""}`}
+                          aria-pressed={selected}
                           onClick={() => {
                             if (q.multiSelect) {
                               const prev = Array.isArray(cur) ? cur : [];
                               setAnswers({ ...answers, [q.id]: prev.includes(opt) ? prev.filter((x) => x !== opt) : [...prev, opt] });
                             } else {
-                              setAnswers({ ...answers, [q.id]: opt });
+                              setAnswers({ ...answers, [q.id]: selected ? "" : opt });
                             }
                           }}
                         >
@@ -351,7 +359,7 @@ export function SwarmIntakeView({
                 ))}
               </ol>
               <div className={styles.cardFooter}>
-                <span className={styles.reviseHint}>{t("swarm.reviseHint")}</span>
+                {revisionForm}
                 <Button
                   variant="primary"
                   disabled={submitting || thread.running}
@@ -370,21 +378,6 @@ export function SwarmIntakeView({
         </div>
       </div>
 
-      <div ref={composerRef} className={styles.composerDock}>
-        <TaskComposer
-          sessionId={coordinator?.conversationId ?? undefined}
-          busy={thread.running}
-          models={models}
-          selectedModelId={task.coordinatorModelId || effectiveModelId}
-          reasoningEffort={task.reasoningEffort || reasoningEffort}
-          onModelChange={setSelectedModelId}
-          onSubmit={async (content) => {
-            await onSteerCoordinator(content);
-            return true;
-          }}
-          onStop={onStopTask}
-        />
-      </div>
     </div>
   );
 }

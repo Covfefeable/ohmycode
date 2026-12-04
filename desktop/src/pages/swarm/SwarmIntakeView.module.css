@@ -11,6 +11,10 @@
 }
 
 .stepHeader {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: var(--space-3);
   flex-shrink: 0;
   width: min(var(--chat-content-width), calc(100% - var(--chat-gutter) * 2));
   margin: 0 auto;
@@ -195,7 +199,7 @@
   min-height: 0;
   overflow: auto;
   min-width: 0;
-  padding: var(--space-5) 0 calc(var(--swarm-composer-height, 132px) + var(--space-6) * 2);
+  padding: var(--space-5) 0 var(--space-6);
 }
 
 .chatColumn {
@@ -386,15 +390,19 @@
   gap: var(--space-3);
 }
 
-.reviseHint {
-  color: var(--color-text-dim);
-  font-size: var(--font-xs);
+.revisionForm {
+  flex: 1;
+  min-width: 0;
+  display: flex;
+  gap: var(--space-2);
+  align-items: center;
 }
 
-.composerDock {
-  position: absolute;
-  right: max(var(--chat-gutter), calc((100% - var(--chat-content-width)) / 2));
-  bottom: var(--space-6);
-  left: max(var(--chat-gutter), calc((100% - var(--chat-content-width)) / 2));
-  z-index: var(--z-composer);
+.revisionForm .noteInput {
+  flex: 1;
+  min-width: 0;
+}
+
+.revisionForm button {
+  flex: none;
 }

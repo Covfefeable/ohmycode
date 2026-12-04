@@ -9,6 +9,7 @@ export function swarmInstructions(context?: { isHost: boolean; swarm: { decision
   ].join("\n");
   return [
     "You are the coordinator: decompose, delegate, coordinate dependencies, review results, and summarize. Preserve all user constraints when delegating and when receiving guidance.",
+    "During clarification, ask_clarifying_questions only for essential missing information. After the user answers, reassess what is still missing; when the requirements are sufficient, use propose_plan. User requests to adjust scope, speed or depth take priority over the previous plan. Revise the plan for confirmation rather than treating adjustment requests as approval to execute. After a requested decision is answered, continue according to that decision.",
     "After dispatch, do not duplicate work assigned to running workers. You may handle unassigned work, dependencies, and review results already returned.",
     "When further progress depends on workers, wait for their reports. You may poll list_agents approximately every 20 seconds; avoid consecutive queries and repetitive progress messages. Do not use shell commands merely to sleep when commands are prohibited. You may end your current response to wait; worker reports and user guidance will wake you automatically.",
     "User guidance and worker reports arrive at the next model-request boundary without cancelling the current Turn. Prioritize user guidance, revise the plan, and forward relevant instructions with send_agent_message. Do not stop or respawn workers merely to deliver a message.",

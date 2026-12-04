@@ -349,7 +349,7 @@ export async function answerSwarmQuestions(taskId: string, answers: Record<strin
     .filter(([, v]) => v !== "" && v !== undefined && (!Array.isArray(v) || v.length > 0))
     .map(([k, v]) => `- ${k}: ${Array.isArray(v) ? v.join("、") : String(v)}`);
   active.mailbox.enqueue(
-    `用户补充回复：\n${lines.join("\n") || "(无额外补充)"}\n\n若仍有必须确认的问题可继续调用 ask_clarifying_questions；否则请调用 propose_plan 给出最终执行方案。`,
+    lines.join("\n") || "(无额外补充)",
     "clarifying",
   );
   return task;
@@ -369,7 +369,7 @@ export async function steerSwarmCoordinator(taskId: string, message: string): Pr
     task = await recordTaskInbox(taskId, "user", content);
   }
   const phase: CoordinatorPhase = task.status === "running" || task.status === "waiting_user" ? "running" : "clarifying";
-  active.mailbox.enqueue(`用户干预指令：\n${content}`, phase);
+  active.mailbox.enqueue(content, phase);
   return task;
 }
 
@@ -380,7 +380,11 @@ export function askSwarmDecision(taskId: string, decision: SwarmDecisionRequest)
 export async function resolveSwarmDecision(taskId: string, resolution: Record<string, unknown>): Promise<SwarmTaskRecord> {
   const task = await callTask(taskId, "/decision/resolve", { resolution });
   const active = ensureActive(task);
-  active.mailbox.enqueue(`用户已作出决策：\n${JSON.stringify(resolution, null, 2)}\n\n请继续推进后续任务。`, "running");
+  const content = [resolution.choice, resolution.note]
+    .filter((value): value is string => typeof value === "string" && Boolean(value.trim()))
+    .map((value) => value.trim())
+    .join("\n\n");
+  active.mailbox.enqueue(content, "running");
   return task;
 }
 
@@ -628,7 +632,7 @@ async function deliverSwarmWorkerMessage(
   const active = ensureActive(task);
   const instruction = fromAgentId
     ? `主控补充指令（来自 Agent ${fromAgentId}）：\n${content}`
-    : `用户补充指令：\n${content}`;
+    : content;
   await active.workerReady.get(agentId);
   if (active.cancelled) throw new ApiError(409, "invalid_task_state");
   if (await guidance.inject(agent.conversationId, crypto.randomUUID(), instruction)) {

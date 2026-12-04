@@ -493,7 +493,7 @@ export const en = {
     planCardTitle: "Execution plan ready",
     planStepsTitle: "Parallel workstreams",
     confirmAndStart: "Confirm & launch canvas",
-    reviseHint: "Type below to ask the Coordinator to adjust the plan",
+    reviseHint: "Enter your requested changes…",
     coordinatorThinking: "Coordinator is inspecting the workspace and requirements…",
     status_clarifying: "Clarifying",
     status_ready_to_run: "Plan ready",

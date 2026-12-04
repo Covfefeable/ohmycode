@@ -5,9 +5,11 @@ import {
   EdgeLabelRenderer,
   getBezierPath,
   Handle,
+  NodeChangeset,
   Position,
   ReactFlow,
   ReactFlowProvider,
+  ViewportPortal,
   useEdgesState,
   useNodesInitialized,
   useNodesState,
@@ -43,6 +45,7 @@ import { SwarmInspector } from "./SwarmInspector";
 import { activitySummaryKeys, groupActivitySteps } from "../../features/thread-view/activity-timeline/activity-groups";
 import { toolResultFailed } from "../../features/thread-view/activity-timeline/tool-presentation";
 import styles from "./SwarmCanvas.module.css";
+import { alignCanvasNode, readCanvasLayout, saveCanvasLayout } from "./canvas-layout";
 
 type SwarmTask = Awaited<ReturnType<typeof window.ohmycode.swarm.get>>;
 type SwarmAgent = SwarmTask["agents"][number];
@@ -104,6 +107,20 @@ function ElapsedTimer({
 function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
   const { t } = useTranslation();
   const { agent, telemetry, workerProgress, entering } = data;
+  const cardRef = useRef<HTMLDivElement>(null);
+  const activityId = telemetry?.recentActivity?.at(-1)?.id;
+  const previousActivity = useRef(activityId);
+  useEffect(() => {
+    if (previousActivity.current === activityId) return;
+    previousActivity.current = activityId;
+    if (!activityId || window.matchMedia("(prefers-reduced-motion: reduce)").matches) return;
+    const animation = cardRef.current?.animate([
+      {},
+      { offset: 0.3, borderColor: "var(--color-operation)", boxShadow: "0 0 0 2px color-mix(in srgb, var(--color-operation) 30%, transparent), 0 0 18px color-mix(in srgb, var(--color-operation) 40%, transparent), var(--shadow-popover)" },
+      {},
+    ], { duration: 650, easing: "ease-out", iterations: 1 });
+    return () => animation?.cancel();
+  }, [activityId]);
   const statusLabel = agent.isCoordinator && agent.status === "waiting" && workerProgress && workerProgress.total > 0
     ? t("swarm.waitingWorkers", workerProgress)
     : t(`swarm.agent_${agent.status}`);
@@ -125,6 +142,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
 
   return (
     <div
+      ref={cardRef}
       className={[
         styles.nodeCard,
         entering ? styles.nodeEntering : "",
@@ -133,12 +151,12 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
         selected ? styles.selected : "",
       ].filter(Boolean).join(" ")}
     >
-      {!agent.isCoordinator && <Handle type="target" position={Position.Top} className={styles.handleDot} />}
+      {!agent.isCoordinator && <Handle type="target" position={Position.Left} className={styles.handleDot} />}
 
       <div className={styles.nodeHeader}>
         <div className={styles.nodeIdentity}>
           <span className={`${styles.statusDot} ${styles[agent.status] ?? ""}`} />
-          <Tooltip content={agent.role} className={styles.roleRoot}><span className={styles.roleName}>{agent.role}</span></Tooltip>
+          <Tooltip content={agent.role} className={styles.roleRoot} tooltipClassName={styles.nodeTooltip}><span className={styles.roleName}>{agent.role}</span></Tooltip>
           {agent.isCoordinator && <span className={styles.coordTag}>{t("swarm.coordinatorBadge")}</span>}
         </div>
         <span className={`${styles.statusChip} ${styles[agent.status] ?? ""}`}>
@@ -148,7 +166,10 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
       </div>
 
       <div className={styles.nodeActivity}>
-        {activity.map((entry) => <Tooltip key={entry.id} content={entry.text} className={styles.nodeDescription}><p className={styles.activityLine}>{entry.text}</p></Tooltip>)}
+        {activity.map((entry) => {
+          const preview = entry.text.replace(/\s+/g, " ").trim();
+          return <Tooltip key={entry.id} content={preview.length > 160 ? `${preview.slice(0, 160)}…` : preview} className={styles.nodeDescription} tooltipClassName={styles.nodeTooltip}><p className={styles.activityLine}>{entry.text}</p></Tooltip>;
+        })}
       </div>
 
       <div className={styles.nodeFooter}>
@@ -178,7 +199,7 @@ function SwarmAgentNode({ data, selected }: NodeProps<Node<AgentNodeData>>) {
         </span>
       </div>
 
-      <Handle type="source" position={Position.Bottom} className={styles.handleDot} />
+      <Handle type="source" position={Position.Right} className={styles.handleDot} />
     </div>
   );
 }
@@ -250,7 +271,7 @@ function computeDagrePositions(topologyKey: string): Map<string, { x: number; y:
 
   const g = new dagre.graphlib.Graph();
   g.setDefaultEdgeLabel(() => ({}));
-  g.setGraph({ rankdir: "TB", nodesep: 44, ranksep: 86 });
+  g.setGraph({ rankdir: "LR", nodesep: 44, ranksep: 86 });
 
   for (const entry of entries) {
     g.setNode(entry.id, { width: entry.isCoordinator ? 296 : 272, height: 146 });
@@ -278,8 +299,8 @@ function computeDagrePositions(topologyKey: string): Map<string, { x: number; y:
     for (const group of groups.values()) {
       row += 1;
       group.forEach((entry, index) => map.set(entry.id, {
-        x: origin.x + 148 - 136 + (index - (group.length - 1) / 2) * 316,
-        y: origin.y + row * 232,
+        x: origin.x + row * 382,
+        y: origin.y + (index - (group.length - 1) / 2) * 190,
       }));
     }
   }
@@ -360,6 +381,8 @@ function SwarmCanvasInner({
   const [rollingBack, setRollingBack] = useState(false);
   const [decisionChoice, setDecisionChoice] = useState("");
   const [decisionNote, setDecisionNote] = useState("");
+  const [alignment, setAlignment] = useState<ReturnType<typeof alignCanvasNode> | null>(null);
+  const savedPositions = useMemo(() => readCanvasLayout(task.id), [task.id]);
 
   const seenTaskIdRef = useRef<string>("");
   const seenAgentIdsRef = useRef<Set<string>>(new Set());
@@ -396,14 +419,15 @@ function SwarmCanvasInner({
           ...(existing ?? {}),
           id: agent.id,
           type: "swarmAgent",
-          position: positions.get(agent.id) ?? { x: 0, y: 0 },
+          position: !isTaskSwitch && existing ? existing.position : savedPositions[agent.id] ?? positions.get(agent.id) ?? { x: 0, y: 0 },
           data: {
             agent,
             telemetry: telMap[agent.id],
             workerProgress: agent.isCoordinator ? progress : undefined,
             entering: isNew,
           },
-          draggable: false,
+          draggable: true,
+          zIndex: 1,
           connectable: false,
         };
       });
@@ -428,7 +452,7 @@ function SwarmCanvasInner({
           };
         }),
     );
-  }, [task.id, topologyKey, positions, setNodes, setEdges]);
+  }, [task.id, topologyKey, positions, savedPositions, setNodes, setEdges]);
 
   // 2. Presentation effect: patches node data in place without discarding XYFlow measurements or layout.
   useEffect(() => {
@@ -627,11 +651,31 @@ function SwarmCanvasInner({
           minZoom={0.15}
           nodes={nodes}
           edges={edges}
-          onNodesChange={onNodesChange}
+          onNodesChange={(changes) => {
+            const adjusted = changes.toArray().map((change) => {
+              if (change.type !== "position" || !change.dragging || !change.position) return change;
+              const node = reactFlow.getNode(change.id);
+              if (!node) return change;
+              const next = alignCanvasNode({ ...node, position: change.position }, reactFlow.getNodes(), 8 / reactFlow.getZoom());
+              setAlignment(next);
+              return { ...change, position: next.position };
+            });
+            onNodesChange(new NodeChangeset(adjusted));
+          }}
+          onNodeDragStop={(_event, node) => {
+            const current = reactFlow.getNodes() as Node<AgentNodeData>[];
+            const next = alignCanvasNode(node, current, 8 / reactFlow.getZoom());
+            const placed = current.map((item) => item.id === node.id ? { ...item, position: next.position } : item);
+            setNodes(placed);
+            saveCanvasLayout(task.id, placed);
+            setAlignment(null);
+          }}
           onEdgesChange={onEdgesChange}
           nodeTypes={NODE_TYPES}
           edgeTypes={EDGE_TYPES}
-          nodesDraggable={false}
+          nodesDraggable
+          defaultEdgeOptions={{ zIndex: 0 }}
+          elevateEdgesOnSelect={false}
           nodesConnectable={false}
           elementsSelectable
           proOptions={{ hideAttribution: true }}
@@ -639,6 +683,10 @@ function SwarmCanvasInner({
           onPaneClick={() => setSelectedId(null)}
         >
           <Background variant={BackgroundVariant.Dots} gap={20} size={1.2} color="var(--color-border-strong)" />
+          {alignment && <ViewportPortal>
+            {alignment.vertical && <div className={styles.verticalGuide} style={{ left: alignment.vertical.at, top: alignment.vertical.from, height: alignment.vertical.to - alignment.vertical.from }} />}
+            {alignment.horizontal && <div className={styles.horizontalGuide} style={{ top: alignment.horizontal.at, left: alignment.horizontal.from, width: alignment.horizontal.to - alignment.horizontal.from }} />}
+          </ViewportPortal>}
         </ReactFlow>
 
         {task.status === "waiting_user" && task.pendingDecision && (
@@ -661,7 +709,7 @@ function SwarmCanvasInner({
               ))}
             </div>
             <input
-              className={styles.steeringInput}
+              className={styles.decisionNoteInput}
               value={decisionNote}
               onChange={(e) => setDecisionNote(e.target.value)}
               placeholder={t("swarm.decisionNotePlaceholder")}

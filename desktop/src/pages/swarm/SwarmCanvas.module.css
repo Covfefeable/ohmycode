@@ -17,6 +17,16 @@
   background: radial-gradient(circle at 50% 18%, color-mix(in srgb, var(--color-accent) 5%, transparent) 0, var(--color-surface-deep) 64%);
 }
 
+.verticalGuide,
+.horizontalGuide {
+  position: absolute;
+  pointer-events: none;
+  background: var(--color-accent);
+}
+
+.verticalGuide { width: 1px; }
+.horizontalGuide { height: 1px; }
+
 /* Top Floating HUD */
 .hudBar {
   position: absolute;
@@ -269,6 +279,15 @@
 }
 .nodeDescription { min-width: 0; display: block; }
 
+.nodeTooltip {
+  max-width: min(280px, calc(100vw - 24px));
+  overflow: hidden;
+  overflow-wrap: anywhere;
+  display: -webkit-box;
+  -webkit-line-clamp: 4;
+  -webkit-box-orient: vertical;
+}
+
 .nodeFooter {
   min-width: 0;
   width: 100%;
@@ -499,6 +518,24 @@
   backdrop-filter: blur(16px);
   box-shadow: var(--shadow-composer);
   padding: 7px 10px 7px 14px;
+}
+
+.decisionNoteInput {
+  width: 100%;
+  box-sizing: border-box;
+  border: 1px solid var(--color-border-field);
+  border-radius: var(--radius-md);
+  background: var(--color-surface-input);
+  color: var(--color-text);
+  padding: 8px 12px;
+  font: inherit;
+  font-size: var(--font-sm);
+}
+
+.decisionNoteInput:focus {
+  outline: none;
+  border-color: var(--color-accent);
+  box-shadow: var(--shadow-focus);
 }
 
 .steeringInput {

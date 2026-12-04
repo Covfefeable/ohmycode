@@ -2,10 +2,10 @@ import { type PropsWithChildren, useEffect, useId, useLayoutEffect, useRef, useS
 import { createPortal } from "react-dom";
 import styles from "./Tooltip.module.css";
 
-type TooltipProps = PropsWithChildren<{ content: string; className?: string }>;
+type TooltipProps = PropsWithChildren<{ content: string; className?: string; tooltipClassName?: string }>;
 type Anchor = { centerX: number; top: number; bottom: number };
 
-export function Tooltip({ children, content, className = "" }: TooltipProps) {
+export function Tooltip({ children, content, className = "", tooltipClassName = "" }: TooltipProps) {
   const id = useId();
   const tooltipRef = useRef<HTMLSpanElement>(null);
   const triggerRef = useRef<HTMLSpanElement>(null);
@@ -63,6 +63,6 @@ export function Tooltip({ children, content, className = "" }: TooltipProps) {
     onBlur={hide}
   >
     {children}
-    {anchor && createPortal(<span ref={tooltipRef} id={id} role="tooltip" className={styles.tooltip} data-positioned={Boolean(position)} style={position ?? { left: anchor.centerX, top: anchor.bottom + 8 }}>{content}</span>, document.body)}
+    {anchor && createPortal(<span ref={tooltipRef} id={id} role="tooltip" className={`${styles.tooltip} ${tooltipClassName}`} data-positioned={Boolean(position)} style={position ?? { left: anchor.centerX, top: anchor.bottom + 8 }}>{content}</span>, document.body)}
   </span>;
 }
